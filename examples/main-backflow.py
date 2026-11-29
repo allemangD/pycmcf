@@ -70,5 +70,5 @@ for path in cases:
     print("kernel backflow outputs:\n  " + "\n  ".join(map(str, (*outputs, out))))
 
 # The fitted LDDMM backward flow (R6 baseline, R3 ablation) stays available for comparison;
-# with flow()'s 4 substeps it takes several hours per case:
+# with flow()'s 79 or so stages it takes hours per case:
 #   backflow(path, space="R6"), backflow(path, space="R3")

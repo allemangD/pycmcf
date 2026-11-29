@@ -24,24 +24,27 @@ def flow(
         u_path: Path,
         v_path: Path,
         *,
-        rate_0=0.05,
-        growth=1.4,
+        max_step=1.0,
         rate_max=500,
-        max_iters=100,
+        max_iters=1000,
         stop_speed=1e-3,
         epsilon=1e-4,
-        substeps=4,
 ):
     """Chordal CMCF of the chord surface (u, v) in R^6, then the chord-length projection Q.
 
-    rate_0, growth, rate_max and max_iters describe the base schedule; substeps splits each of
-    its steps into that many whose rates sum to the base step's rate (growth ** (1 / substeps)
-    per step, rate_max / substeps). The default 4 keeps every backward stage of
-    backflow.kernel_backflow small; the forward result changes only slightly (about 130
-    iterates instead of 35 on oasis4; docs/backward-flow-ablation.md, experiment 7).
+    max_step: the distance (mm) that 95% of the white and pial vertices stay within in one
+        iterate, which bounds every stage of the backward flow; keep it well below
+        backflow.kernel_backflow's width. Each rate is max_step over the previous iterate's
+        speed (that 95th percentile / rate; the first from the explicit estimate M^-1 L c,
+        which overestimates). CMCF slows down and implicit Euler moves less than linearly in
+        the rate, so this rarely overshoots; an iterate that does is redone at a
+        proportionally smaller rate. The 95th percentile, not the maximum: a few vertices of
+        the decimated mesh speed up early and would hold the whole flow back
+        (docs/backward-flow-ablation.md, experiment 8).
+    rate_max: caps the rate once the surface barely moves.
 
-    stop_speed: the default stops while the surface is still an ellipsoid (about 35 base
-        steps on oasis4); by 1e-4 it is a sphere and the s-rep's long axis is lost
+    stop_speed: the default stops while the surface is still an ellipsoid (79 iterates on
+        oasis4 at max_step 1); by 1e-4 it is a sphere and the s-rep's long axis is lost
         (docs/backward-flow-ablation.md, experiment 5).
     Writes <stem>-flow.vtk for both surfaces and <u stem>-flow-states.npz with faces (m, 3),
     states (K+2, n, 6) (the input, the K iterates, and Q of the last one) and rates (K).
@@ -83,10 +86,15 @@ def flow(
 
     true_dist = np.linalg.norm(uu - vv, axis=1, keepdims=True)
 
-    growth = growth ** (1 / substeps)
-    rate = rate_0 * (growth - 1) / (growth ** substeps - 1)
-    rate_max = rate_max / substeps
-    max_iters = max_iters * substeps
+    def q95(d):
+        """95th percentile over vertices of the larger of the white and pial displacements in
+        d (n, 6)."""
+        return np.percentile(np.maximum(np.linalg.norm(d[:, :3], axis=1),
+                                        np.linalg.norm(d[:, 3:], axis=1)), 95)
+
+    mm = igl.massmatrix(cc, ff)
+    rate = min(max_step / q95(ll @ cc / mm.diagonal()[:, None]), rate_max)
+    retries = 0
 
     # every iterate in the input frame, for the staged backward flow
     states = [cc + cc_cent]
@@ -98,14 +106,21 @@ def flow(
 
         np.copyto(prev, cc)
 
-        cc[...] = cho_factor(
-            mm + ii - rate * ll,
-        ).solve(
-            (mm + ii) @ cc,
-        )
+        while True:
+            cc[...] = cho_factor(
+                mm + ii - rate * ll,
+            ).solve(
+                (mm + ii) @ prev,
+            )
 
-        cc[...] -= np.mean(cc, axis=0, keepdims=True)
-        cc[...] *= cc_norm / np.sqrt(np.mean(np.square(cc)))
+            cc[...] -= np.mean(cc, axis=0, keepdims=True)
+            cc[...] *= cc_norm / np.sqrt(np.mean(np.square(cc)))
+
+            step_q95 = q95(cc - prev)
+            if step_q95 <= max_step:
+                break
+            retries += 1
+            rate *= max_step / step_q95
 
         states.append(cc + cc_cent)
         rates.append(rate)
@@ -115,12 +130,12 @@ def flow(
         logger.info(
             f"{it=}: {rate=:.3e}{' (clipped)' if rate == rate_max else ''}  "
             f"step p50 {np.median(step):.3f} p95 {np.percentile(step, 95):.3f} "
-            f"max {step.max():.3f}  {mean_speed=:.3e}"
+            f"q95 (white or pial) {step_q95:.3f}  {mean_speed=:.3e}"
         )
         if mean_speed < stop_speed:
-            logger.info("reached stop condition.")
+            logger.info(f"reached stop condition ({retries} iterates redone).")
             break
-        rate = np.clip(rate * growth, 0, rate_max)
+        rate = min(max_step * rate / step_q95, rate_max)
     else:
         logger.info("maximum iterations exceeded.")
 

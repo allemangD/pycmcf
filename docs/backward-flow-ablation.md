@@ -14,8 +14,8 @@ in [extended-varifold-fixes.md](extended-varifold-fixes.md).
   together with the s-rep's surface points, as one diffeomorphism, but with the 5 mm kernel those points drift towards
   the pial side and up to 27% leave the gray matter (experiment 6, negative);
 - the default backward flow is now `backflow.kernel_backflow`: no fitting, each stage interpolates the forward flow's
-  own displacements with a Gaussian kernel and moves points by one explicit step. With `flow()`'s 4 substeps it takes
-  about 30 s per case, never folds on oasis4, and leaves about 1% of gray-matter points more than 0.5 mm outside the
+  own displacements with a Gaussian kernel and moves points by one explicit step. With `flow()`'s steps capped at 1 mm
+  (experiment 8) it takes about 20 s per case, never folds on oasis4, and leaves about 1% of gray-matter points more than 0.5 mm outside the
   gray matter (experiment 7). Interior points still sit about 0.1 of the thickness pial-ward of their straight-chord
   depth; that is open.
 
@@ -52,6 +52,8 @@ Their backward flows started from the Q state, so their first step undid Q. Expe
 `stop_speed = 1e-3` (35 iterations, 37 states), and `backflow()` now starts from the last iterate and ignores the Q
 state. Up to state 35 the two runs are identical. Experiment 7 added `substeps` (default 4), which splits each step of
 this base schedule into 4 with the same total rate (131 iterates on this case); experiments 1–6 used `substeps = 1`.
+Experiment 8 replaced the whole schedule (`rate_0`, `growth`, `substeps`) with `max_step = 1` mm: each rate is set from
+the previous iterate's speed so that 95% of vertices move at most 1 mm (79 iterates on this case).
 
 **Backward flow default (`kernel_backflow()`):** R3, Gaussian kernel of width 5 mm, ridge λ = 0.1, one explicit step per
 stage (experiment 7). The fitted `backflow()` below is the baseline of experiments 1–6.
@@ -89,7 +91,11 @@ stage (experiment 7). The fitted `backflow()` below is the baseline of experimen
 8. **Kernel interpolation, not fitting, for the default backward flow (experiment 7).** The forward flow already gives
    exact correspondence at every stage, so the fit is unnecessary: the ridge-regularised kernel interpolant of the
    displacements is the closed-form one-step LDDMM fit with a point-correspondence data term. Euler steps over
-   geodesic shooting, W = 5 mm, λ = 0.1, and 4 forward substeps.
+   geodesic shooting, W = 5 mm, λ = 0.1, with forward steps of at most 1 mm (experiment 8; experiment 7 used 4
+   substeps of the experiment 3 schedule).
+9. **Cap the forward step, not the rate (experiment 8).** The backward flow's tolerance is a distance (a fraction of
+   the kernel width), so `flow()` takes it as its one schedule parameter, `max_step`, instead of a rate schedule tuned
+   per case.
 
 ## Experiment 1: single-shot coarse-to-fine (rejected)
 
@@ -451,7 +457,38 @@ sliding up to 7 mm along the surface from D at p95), since the flow only fits th
 full-resolution surface needs less decimation or a better registration, not a different transfer.
 
 **Adopted** (decision 8): `kernel_backflow(states, width=5.0, ridge=0.1)` with `flow(..., substeps=4)`. The m = 4 run of
-the sweep is reproduced by `kernel_backflow` to 4 µm.
+the sweep is reproduced by `kernel_backflow` to 4 µm. The forward schedule was then replaced by experiment 8.
+
+## Experiment 8: forward steps capped by speed (adopted)
+
+The rate schedule (`rate_0`, `growth`, `rate_max`, `substeps`) controls the backward stages only indirectly: m = 4 has
+stages from 0.05 to 2 mm (q95), most of them far below what the kernel tolerates. `flow(..., max_step)` instead sets
+each rate so that the next iterate's step is `max_step`:
+
+- step size: the 95th percentile over vertices of the larger of the white and pial displacements (mm);
+- `rate_{k+1} = min(max_step · rate_k / step_k, rate_max)`, i.e. the previous iterate's speed predicts the next one's.
+  CMCF slows down, and implicit Euler moves less than linearly in the rate (τλ / (1 + τλ) per mode), so this rarely
+  overshoots. The explicit estimate `rate · M⁻¹ L c` overestimates the step 2–14× at large rates, so it only sets
+  the first rate;
+- an iterate that overshoots is redone at rate `rate · max_step / step`. This happened for 10 of 79 iterates at 1 mm
+  and 12 of 152 at 0.5 mm, mostly the early ones;
+- the 95th percentile, not the maximum: with the maximum, two vertices of the decimated mesh that speed up during the
+  first iterates held the rate at 0.4–0.6 and 81 of 113 iterates were redone.
+
+On oasis4, with `kernel_backflow` (W 5, λ 0.1, Euler) and the 32×64 columns:
+
+| Forward schedule | Iterates | Step q95, max / p50 (mm) | Largest vertex step (mm) | Vertex error p50/p95 (mm) | Folds | s at τ .25/.5/.75 | Leaked > 0.5 mm |
+|---|---|---|---|---|---|---|---|
+| m = 4 (experiment 7) | 131 | 1.97 / 0.33 | 2.15 | 0.46 / 1.30 | 0 | .35 / .61 / .83 | 0.3 / 0.3 / 0.7% |
+| `max_step = 1` | 79 | 1.00 / 0.96 | 3.19 | 0.46 / 1.29 | 0 | .35 / .60 / .83 | 0.4 / 0.2 / 0.7% |
+| `max_step = 0.5` | 152 | 0.50 / 0.49 | 2.19 | 0.46 / 1.30 | 0 | .35 / .60 / .83 | 0.3 / 0.3 / 0.8% |
+
+The backward results are the same, with 40% fewer stages than m = 4, and the stage size is now stated in millimetres
+against the kernel width. The forward flow takes 4 s.
+
+The last iterate moves: 0.50 mm p50 (max 1.0) from m = 4 at `max_step = 1`, and 1.21 mm (max 2.2) at 0.5. The stop
+test (`mean_speed < stop_speed`, mean step / rate) depends on the rates taken, so where the flow stops depends a
+little on the schedule. The rate never reaches `rate_max` before the stop on this case.
 
 ## Chord selection (caveat)
 
@@ -519,8 +556,7 @@ inherit the older chords.
   thickness (shape diameter) under ~1 mm, convex across with radius about half that, near-zero curvature along, an
   elongated connected component, and a normal outward gap. The 90% decimated mesh smooths them below these thresholds (≤
   2% of hot-spot vertices under 1 mm), so calibrate on the full-resolution surfaces.
-- **Skipping states.** The early steps (states 0–20, under ~1 mm each) contribute ~0.05 mm of error and most of the run
-  time. Experiment 3 suggests merging them by raising the base rate is the wrong approach.
+- **Skipping states.** Superseded for `kernel_backflow` by experiment 8: the early steps are no longer small.
 - **Outliers.** Which vertices reach the 2.5 mm max error in the last ten steps, and why? The per-vertex errors are in
   the output VTKs.
 - **Convergence.** Most steps hit the 100-iteration cap. Does a higher cap, or another noise std, change the picture?
@@ -538,7 +574,7 @@ All in [`util`](util/); run from the repository root (they put `src/` on the pat
 | `check_geometry.py` | 2-vectors vs normals, areas vs igl, R^6 lift, principal angles, gradcheck | fix 6 |
 | `check_attachment.py` | H range and ψ, attachment value and gradient, directional derivative check, H⁰ fixed | fixes 2, 3, 6 |
 | `register_repro.py` | `register()` into a scratch directory | fix 7 |
-| `flow_schedule_sweep.py` | forward-flow rate schedules; writes each variant's states | experiment 3 |
+| `flow_schedule_sweep.py` | forward-flow rate schedules; writes each variant's states (needs `flow()` from before experiment 8) | experiment 3 |
 | `surface_crossings.py` | white/pial crossings per forward state | experiment 4 |
 | `backflow_step.py` | one backward step from the true state, R6 or R3 | experiments 2, 4 |
 | `compare_backflow.py` | per-state errors of one or more backward runs | experiments 2–4 |

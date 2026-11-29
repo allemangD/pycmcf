@@ -7,6 +7,9 @@ its -flow-states.npz for backflow). Reports: iterations, the iteration where the
 first clipped to rate_max, the worst per-iteration step (p95 and max over vertices, in R^6,
 excluding the final chord-length projection), and the distance of the final pre-projection
 state from the default schedule's.
+
+Experiment 3's record. It needs flow()'s rate schedule (rate_0, growth, substeps), which
+experiment 8 replaced with max_step: run it against src/flow.py from commit 88c0beba.
 """
 
 import logging

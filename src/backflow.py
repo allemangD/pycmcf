@@ -346,7 +346,7 @@ def kernel_backflow(states_path: Path, *, width=5.0, ridge=0.1, carry=None):
     point p moves once by v(p) = sum_j K(p, x_j) a_j (one explicit step). With ridge > 0, a
     minimises |v|_V^2 + |v(x) - displacement|^2 / ridge: a one-step LDDMM fit with a point-
     correspondence data term, in closed form. The defaults keep every stage invertible on
-    oasis4 with flow()'s 4 substeps (docs/backward-flow-ablation.md, experiment 7). Each
+    oasis4 with flow()'s 1 mm steps (docs/backward-flow-ablation.md, experiments 7, 8). Each
     stage's Jacobian determinant is checked at every carried point; points where it is <= 0
     are logged and counted in `folds`.
 
