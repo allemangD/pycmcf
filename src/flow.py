@@ -30,11 +30,18 @@ def flow(
         max_iters=100,
         stop_speed=1e-3,
         epsilon=1e-4,
+        substeps=4,
 ):
     """Chordal CMCF of the chord surface (u, v) in R^6, then the chord-length projection Q.
 
-    stop_speed: the default stops while the surface is still an ellipsoid (about 35
-        iterations on oasis4); by 1e-4 it is a sphere and the s-rep's long axis is lost
+    rate_0, growth, rate_max and max_iters describe the base schedule; substeps splits each of
+    its steps into that many whose rates sum to the base step's rate (growth ** (1 / substeps)
+    per step, rate_max / substeps). The default 4 keeps every backward stage of
+    backflow.kernel_backflow small; the forward result changes only slightly (about 130
+    iterates instead of 35 on oasis4; docs/backward-flow-ablation.md, experiment 7).
+
+    stop_speed: the default stops while the surface is still an ellipsoid (about 35 base
+        steps on oasis4); by 1e-4 it is a sphere and the s-rep's long axis is lost
         (docs/backward-flow-ablation.md, experiment 5).
     Writes <stem>-flow.vtk for both surfaces and <u stem>-flow-states.npz with faces (m, 3),
     states (K+2, n, 6) (the input, the K iterates, and Q of the last one) and rates (K).
@@ -76,7 +83,10 @@ def flow(
 
     true_dist = np.linalg.norm(uu - vv, axis=1, keepdims=True)
 
-    rate = rate_0
+    growth = growth ** (1 / substeps)
+    rate = rate_0 * (growth - 1) / (growth ** substeps - 1)
+    rate_max = rate_max / substeps
+    max_iters = max_iters * substeps
 
     # every iterate in the input frame, for the staged backward flow
     states = [cc + cc_cent]

@@ -1,6 +1,8 @@
 """
 Backward flow without fitting: each stage's velocity field is the Gaussian-kernel (RBF)
-interpolant of the forward flow's own vertex displacements, in R3.
+interpolant of the forward flow's own vertex displacements, in R3 (docs/backward-flow-ablation.md,
+experiment 7). The sweep script, with both modes; the adopted version (Euler, W 5, lam 0.1) is
+backflow.kernel_backflow.
 
     python docs/util/kernel_backflow.py states.npz out.npz --width W --lam L --mode euler|shoot
         [--time-points 5] [--grid 160x256]
@@ -27,13 +29,20 @@ import argparse
 import time
 from pathlib import Path
 
+import common  # noqa: F401  (puts src/ on the path)
 import igl
 import numpy as np
 import torch
 from pykeops.torch import Vi, Vj
 
-import common  # noqa: F401  (puts src/ on the path)
-from srep import depth_points, equal_area_latitudes, fit_srep, interpolate, latitude_cdf, sampling
+from srep import (
+    depth_points,
+    equal_area_latitudes,
+    fit_srep,
+    interpolate,
+    latitude_cdf,
+    sampling,
+)
 
 DEPTHS = (0.0, 0.25, 0.5, 0.75, 1.0)
 
@@ -61,7 +70,7 @@ center = S[-1].reshape(-1, 3).mean(0)
 
 
 def T(a):
-    return torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float64, device=dev)
+    return torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float32, device=dev)  # fp64 is ~100x slower on this GPU
 
 
 def r3(c):

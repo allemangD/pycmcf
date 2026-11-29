@@ -38,8 +38,9 @@ for name, kwargs in VARIANTS.items():
     d = out / name
     d.mkdir(parents=True, exist_ok=True)
     u, v = shutil.copy(white, d), shutil.copy(pial, d)
-    # stop_speed 1e-4: the run to near-convergence of experiment 3 (flow() now stops at 1e-3)
-    *_, states = flow(Path(u), Path(v), max_iters=400, stop_speed=1e-4, **kwargs)
+    # stop_speed 1e-4: the run to near-convergence of experiment 3 (flow() now stops at 1e-3);
+    # substeps 1: the schedules as written (flow() now refines them 4 times)
+    *_, states = flow(Path(u), Path(v), max_iters=400, stop_speed=1e-4, substeps=1, **kwargs)
     z = np.load(states)
     S, rates = z["states"], z["rates"]
     steps = np.linalg.norm(np.diff(S[:-1], axis=0), axis=2)

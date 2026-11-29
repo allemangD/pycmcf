@@ -3,8 +3,9 @@ from pathlib import Path
 
 import numpy as np
 
-from backflow import _write, backflow
+from backflow import _write, kernel_backflow
 from srep import (
+    depth_points,
     equal_area_latitudes,
     latitude_cdf,
     load_sampling,
@@ -53,10 +54,21 @@ for path in cases:
         _write(out.with_name(f"{out.stem}-{name}.vtk"), V, fit.grid_faces, arrays)
     print(f"surface s-rep:\n  {out}")
 
-# backward flow of the mesh: R6 is the baseline; R3 (white -> white and pial -> pial) is
-# an ablation. For gray-matter points, carry them in R3 together with the s-rep's surface
-# points (docs/util/interior_r3.py).
+# backward flow (kernel interpolation of the forward flow's own displacements, no fitting):
+# carries the s-rep's columns, the chords at depths 0 (white) to 1 (pial), from the last CMCF
+# iterate back to the original surfaces, by the same maps as the mesh
+depths = (0.0, 0.25, 0.5, 0.75, 1.0)
 for path in cases:
-    for space in ("R6", "R3"):
-        outputs = backflow(path, space=space)
-        print(f"backflow {space} outputs:\n  " + "\n  ".join(map(str, outputs)))
+    z = np.load(path)
+    F, S = z["faces"].astype(np.int64), z["states"]
+    fit, _ = surface_srep(S, F, srep)  # fit.points: the s-rep's chords at the last iterate
+    columns = depth_points(fit.points, depths)
+    outputs = kernel_backflow(path, carry=columns.reshape(-1, 3))
+    carried = np.load(outputs[0])["carried"][0].reshape(columns.shape)
+    out = path.with_name(f"{path.stem}-srep-columns.npz")
+    np.savez(out, depths=depths, points=carried, theta=fit.theta, faces=fit.grid_faces)
+    print("kernel backflow outputs:\n  " + "\n  ".join(map(str, (*outputs, out))))
+
+# The fitted LDDMM backward flow (R6 baseline, R3 ablation) stays available for comparison;
+# with flow()'s 4 substeps it takes several hours per case:
+#   backflow(path, space="R6"), backflow(path, space="R3")

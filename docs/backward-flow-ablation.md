@@ -12,13 +12,19 @@ in [extended-varifold-fixes.md](extended-varifold-fixes.md).
   flow (`srep.surface_srep`, experiment 5);
 - the backward flow reproduces the forward states (R6, 0.06 / 0.30 mm at state 0). In R3 it can carry gray-matter points
   together with the s-rep's surface points, as one diffeomorphism, but with the 5 mm kernel those points drift towards
-  the pial side and up to 27% leave the gray matter (experiment 6, negative).
+  the pial side and up to 27% leave the gray matter (experiment 6, negative);
+- the default backward flow is now `backflow.kernel_backflow`: no fitting, each stage interpolates the forward flow's
+  own displacements with a Gaussian kernel and moves points by one explicit step. With `flow()`'s 4 substeps it takes
+  about 30 s per case, never folds on oasis4, and leaves about 1% of gray-matter points more than 0.5 mm outside the
+  gray matter (experiment 7). Interior points still sit about 0.1 of the thickness pial-ward of their straight-chord
+  depth; that is open.
 
 **Main caveat: chord selection.** The chords these results use slide along the surfaces and are noisy
 (see [Chord selection](#chord-selection-caveat)). The forward flow regularises them, but the backward flow restores the
 noise, and the surface s-rep inherits it directly. Improving chord selection is the next step.
 
-Code: `src/flow.py` (forward flow, saves its states), `src/backflow.py` (backward flow), `src/srep.py` (s-rep),
+Code: `src/flow.py` (forward flow, saves its states), `src/backflow.py` (backward flows: `kernel_backflow`, the
+default, and the fitted `backflow`), `src/srep.py` (s-rep),
 `examples/main-6d-flow.py` and `examples/main-backflow.py`. Helper scripts are in [`util`](util/);
 see [Helper scripts](#helper-scripts).
 
@@ -44,9 +50,13 @@ chords. The scratch outputs lived in `/tmp/bfcheck/` and are not tracked.
 `stop_speed = 1e-4`: 59 iterations, giving 61 states (the input, 59 iterates, and the final chord-length projection Q).
 Their backward flows started from the Q state, so their first step undid Q. Experiment 5 changed the default to
 `stop_speed = 1e-3` (35 iterations, 37 states), and `backflow()` now starts from the last iterate and ignores the Q
-state. Up to state 35 the two runs are identical.
+state. Up to state 35 the two runs are identical. Experiment 7 added `substeps` (default 4), which splits each step of
+this base schedule into 4 with the same total rate (131 iterates on this case); experiments 1–6 used `substeps = 1`.
 
-**Backward flow defaults (`backflow()`):**
+**Backward flow default (`kernel_backflow()`):** R3, Gaussian kernel of width 5 mm, ridge λ = 0.1, one explicit step per
+stage (experiment 7). The fitted `backflow()` below is the baseline of experiments 1–6.
+
+**Fitted backward flow defaults (`backflow()`):**
 
 - dense LDDMM, with the control points at the template vertices;
 - deformation and data kernels both 5 mm;
@@ -76,6 +86,10 @@ state. Up to state 35 the two runs are identical.
 7. **R6 over R3 for the surfaces (experiment 4).** Fitting white→white and pial→pial with one deformation of R^3 loses
    the chord coupling. R3 is kept for points inside the gray matter, which R6 cannot represent, though not yet usable
    for them (experiment 6).
+8. **Kernel interpolation, not fitting, for the default backward flow (experiment 7).** The forward flow already gives
+   exact correspondence at every stage, so the fit is unnecessary: the ridge-regularised kernel interpolant of the
+   displacements is the closed-form one-step LDDMM fit with a point-correspondence data term. Euler steps over
+   geodesic shooting, W = 5 mm, λ = 0.1, and 4 forward substeps.
 
 ## Experiment 1: single-shot coarse-to-fine (rejected)
 
@@ -373,10 +387,71 @@ The prism test of the script (inverted tetrahedra between depth layers: 0% at st
 at state 0) is not a valid fold detector here: the grid triangles are ~8 mm wide, and in folded cortex a diffeomorphism
 can invert straight-edged tetrahedra of that size.
 
-**Status.** The machinery stays (`carry`, `srep.depth_points`, the script), but carried gray-matter points are not
-usable with these settings. Candidates: a deformation kernel narrower than the thickness (1–2 mm), at least for the
+**Status.** Superseded by experiment 7 for gray-matter points. The machinery stays (`carry`, `srep.depth_points`, the
+script), but carried gray-matter points are not usable with these settings. Candidates: a deformation kernel narrower than the thickness (1–2 mm), at least for the
 steps where the thickness changes (states 30 → 10); more time points per step; or a column construction that does not
 rely on the flow (e.g. Laplace streamlines between the surfaces).
+
+## Experiment 7: kernel-interpolated backward flow (adopted)
+
+[`kernel_backflow.py`](util/kernel_backflow.py), [`kernel_summary.py`](util/kernel_summary.py). Same case and chords as
+experiment 5 (35 base steps), with the forward schedule refined 1, 4 and 16 times (35, 131 and 511 stages; the refined
+flows stop slightly earlier and rounder: skeleton semi-axes 60.3 / 47.2 / 42.4 mm at m = 4 against 62.2 / 41.2 / 37.4).
+
+Each backward stage k + 1 → k, in R3:
+
+- centres x: the white and pial vertices of state k + 1;
+- momenta a: solve (K + λI) a = state k − state k + 1, with K = exp(−|xᵢ − xⱼ|² / W²) (KeOps conjugate gradient, fp32);
+- **Euler**: every carried point moves once, p ← p + v(p), with v(p) = Σⱼ K(p, xⱼ) aⱼ. Centres land at Δ − λa: exact
+  up to the ridge, with no linearisation error, but invertibility is not guaranteed (det(I + Dv) is checked);
+- **shooting**: (x, a) are the initial conditions of an LDDMM geodesic, integrated over unit time with RK2 and 5 time
+  points, carrying the points along. A diffeomorphism by construction, but a solves the linear problem, not the
+  shooting one, so the endpoints miss by the linearisation error, which the fitted flow would optimise away.
+
+Carried: the mesh vertices, and the 32×64 s-rep grid at depths τ = 0, 0.25, 0.5, 0.75 and 1 along its chords at the
+last iterate. "Leaked" counts interior points more than 0.5 mm inside the white or outside the pial surface; points
+outside by less than that are mostly about 0.15 mm out, the gap between a smooth map's image of a flat 2.8 mm triangle
+and the flat target triangle. Straight D chords leak 0.0 / 0.2 / 0.1%.
+
+| m | Mode | W (mm) | λ | Vertex error at state 0, p50 / p95 (mm) | Stages with det ≤ 0 | s at τ = .25 / .5 / .75 | Leaked |
+|---|---|---|---|---|---|---|---|
+| 1 | Euler | 5 | 0.1 | 0.46 / 1.28 | 0 | .38 / .63 / .85 | 0.4 / 0.4 / 1.4% |
+| 1 | Euler | 2.5 | 1e-3 | 0.02 / 0.29 | 8 | .46 / .69 / .87 | 3.0 / 2.6 / 4.1% |
+| 1 | Euler | 1.5 | 1e-3 | 0.01 / 0.68 | 14 | .40 / .60 / .81 | 5.9 / 5.2 / 6.0% |
+| 1 | shoot | 5 | 0.1 | 7.05 / 17.5 | 0 | .67 / .92 / 1.08 | 6.4 / 14.9 / 38.6% |
+| 4 | Euler | 5 | 0.1 | 0.46 / 1.30 | 0 | .35 / .61 / .83 | 0.3 / 0.3 / 0.7% |
+| 4 | shoot | 5 | 0.1 | 2.40 / 6.32 | 0 | .43 / .70 / .93 | 0.7 / 1.0 / 3.4% |
+| 16 | Euler | 5 | 0.1 | 0.46 / 1.31 | 0 | .35 / .60 / .83 | 0.3 / 0.3 / 1.1% |
+| 16 | Euler | 2.5 | 1e-3 | 0.02 / 0.36 | 0 | .35 / .59 / .82 | 2.3 / 3.3 / 4.4% |
+| 16 | shoot | 5 | 0.1 | 0.84 / 2.52 | 0 | .37 / .62 / .85 | 0.4 / 0.4 / 1.1% |
+
+All 36 runs (W 1.5, 2.5, 5; λ 1e-3, 1e-1; both modes; m 1, 4, 16) are in the untracked `data.sreps/kernel/summary.txt`.
+
+- **The fit's regularisation is not needed.** Euler with W = 5 never folds, even at m = 1. Its vertex error is set by the
+  ridge (0.17 mm at λ = 1e-3, 0.46 at 0.1, the same at every m), not by the stepping. It leaks about 1%, against up to
+  27.5% for the fitted R3 flow of experiment 6 (by a stricter test), in 30 s instead of about 50 minutes.
+- **Finer stages are what make narrow kernels invertible.** At m = 1, W = 2.5 folds in 8 stages and W = 1.5 in 14, all
+  in the stages that move 4–5 mm (23–31). At m = 4 and 16 nothing folds. Narrow kernels match vertices better but are
+  worse between them: W = 1.5 leaks about 6%, and its s-rep samples are up to 17 mm off at p95.
+- **Shooting converges with m but trails Euler.** One shot from the linear momenta undershoots large stages by about 20%,
+  compounding to 7 mm at m = 1 (a single stage checks out to 0.02 mm, so this is linearisation, not a bug). Its error
+  falls about 3× per 4× refinement; at m = 16 it is still 2× Euler's.
+- **The pial-ward drift remains.** In every variant, interior points end at s ≈ τ + 0.1 along the straight D chord, with
+  ±0.2–0.35 scatter per point: the same drift as experiment 6, now with exact vertex matching and no folds. It is not an
+  equivolume effect: s is uncorrelated (|r| ≤ 0.12) with the equivolume depth predicted from the local pial/white area
+  ratio. Open; see [Open questions](#open-questions).
+
+**Related: grid resolution and shooting against full resolution** ([`srep_grid.py`](util/srep_grid.py),
+[`srep_shoot.py`](util/srep_shoot.py); details in the untracked `data.sreps/README.md`). The 32×64 grid's cells are
+about 7 mm, 1.3× longer pole to pole than around (median); about 2.5 bands per longitude (e.g. 160×256) balances them,
+at about half the mesh's 2.8 mm edge. Finer grids show the decimated mesh's facets: scheme D's normals deviate from the
+full-resolution surface's as much as the decimated mesh's own do (white p50 12°), at 0.05 mm distance. Ellipsoid
+samples shot through the fitted backward flow (scheme A) are no smoother (R6: 14° and 0.19 mm; R3: 17° and 0.38 mm,
+sliding up to 7 mm along the surface from D at p95), since the flow only fits the decimated meshes. Matching the
+full-resolution surface needs less decimation or a better registration, not a different transfer.
+
+**Adopted** (decision 8): `kernel_backflow(states, width=5.0, ridge=0.1)` with `flow(..., substeps=4)`. The m = 4 run of
+the sweep is reproduced by `kernel_backflow` to 4 µm.
 
 ## Chord selection (caveat)
 
@@ -433,8 +508,10 @@ inherit the older chords.
 
 ## Open questions
 
-- **Gray-matter points.** Experiment 6 lists candidates: a deformation kernel narrower than the thickness, more time
-  points, or columns from outside the flow.
+- **Pial-ward drift of gray-matter points.** With `kernel_backflow`, interior points end at s ≈ τ + 0.1 along the
+  straight chord (experiment 7), with ±0.2–0.35 scatter per point. It doesn't depend on the stage size and doesn't
+  follow equivolume depth. A candidate cause is the chords themselves: the straight chord at state 0 is oblique and
+  noisy, so it may be the wrong reference. Compare with a smooth column construction (e.g. Laplace streamlines).
 - **Chord selection.** Re-register with the current `register()` (fixes 2, 3 and 7), and perhaps a less decimated mesh
   or stronger regularity, then rerun [`chord_quality.py`](util/chord_quality.py).
   See [Chord selection](#chord-selection-caveat).
@@ -468,6 +545,10 @@ All in [`util`](util/); run from the repository root (they put `src/` on the pat
 | `plot_latitude_area.py` | cortical area density over θ1 and ring latitudes, over one or more cases | experiment 5 |
 | `ellipsoid_states.py` | ellipsoid fit and mean speed per forward state | experiment 5 |
 | `srep_schemes.py` | s-rep samples shot through the R6 backward flow (schemes A, B), failure analysis, compression VTKs | experiment 5 |
+| `srep_grid.py` | surface s-rep at any grid resolution, with grid spacing and cell aspect on the surfaces | experiment 7 |
+| `srep_shoot.py` | ellipsoid samples shot through the fitted R6 or R3 backward flow, against scheme D and full resolution | experiment 7 |
+| `kernel_backflow.py` | kernel-interpolated backward flow, Euler or shooting, any width and ridge (the sweep) | experiment 7 |
+| `kernel_summary.py` | summary table of `kernel_backflow.py` runs | experiment 7 |
 | `interior_r3.py` | s-rep surface and gray-matter points carried by the R3 backward flow, vs straight chords | experiment 6 |
 | `chord_quality.py` | chords as columns: obliquity, neighbour spread, leaving the gray matter, inverted prisms; forward-flow regularisation | chord selection |
 

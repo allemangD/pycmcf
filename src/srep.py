@@ -35,12 +35,12 @@ surface_srep evaluates them on the original chords (state 0). This needs no back
 and is exact: the forward mesh already carries the correspondence. Its midpoint is a skeletal
 point and its two halves are the spokes, and the chord has its true length.
 
-For points inside the gray matter as well, the s-rep's surface points and the interior points
-(depth_points at the last CMCF iterate) can be carried together through the R3 backward flow
-(backflow(..., space="R3", carry=...)), as images of one diffeomorphism. With the 5 mm
-deformation kernel this does not yet work: the kernel is wider than the cortex is thick, and
-interior points drift towards the pial surface (docs/backward-flow-ablation.md, experiment
-6). Shooting points of the chord surface in R6 fails where CMCF dilated small triangles
+For points inside the gray matter as well, carry depth_points of the s-rep's chords at the
+last CMCF iterate through backflow.kernel_backflow, which moves surface and interior points by
+the same maps. Interior points end slightly pial-ward of their depth on the straight chord at
+state 0 (s about tau + 0.1; an open question, docs/backward-flow-ablation.md, experiment 7). The fitted R3 backward
+flow drifts much more with its 5 mm kernel (docs/backward-flow-ablation.md, experiment 6).
+Shooting points of the chord surface in R6 fails where CMCF dilated small triangles
 (experiment 5).
 """
 

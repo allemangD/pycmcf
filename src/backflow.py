@@ -1,5 +1,11 @@
 """
-Baseline backward flow: LDDMM through the saved forward-flow states, last to first.
+Backward flow through the saved forward-flow states, last to first.
+
+kernel_backflow (the default) needs no fitting: each stage interpolates the forward flow's
+own vertex displacements with a Gaussian kernel in R^3 and moves every point by one explicit
+step. It takes about 30 s per case and keeps gray-matter points between the surfaces far
+better than the fitted R3 flow (docs/backward-flow-ablation.md, experiment 7). The rest of this module is the fitted
+baseline, kept for comparison:
 
 flow.flow() keeps the triangulation and saves every iterate, so chord i of every state is known
 to correspond to chord i of the original. That gives the baseline a ground truth at every step;
@@ -42,6 +48,7 @@ from deformetrica.core.model_tools.attachments.multi_object_attachment import (
 from deformetrica.core.model_tools.deformations.exponential import Exponential
 from deformetrica.support import utilities
 from deformetrica.support.kernels.keops_kernel import KeopsKernel
+from pykeops.torch import Vi, Vj
 from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 from vtkmodules.vtkCommonCore import vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
@@ -309,14 +316,91 @@ def backflow(
             f"{space} {k} -> {k - 1}: {info}\n  {_summary(chord_errors(c, S[k - 1]))}"
         )
 
-    stem = f"{states_path.stem}-back-{space}"
-    out = dict(faces=F, states=np.stack(back[::-1]))
-    if carry is not None:
+    return _save(states_path, space, F, S[0], back, carried if carry is not None else None)
+
+
+def _save(states_path, tag, F, c0, back, carried, **extra):
+    """Writes <stem>-back-<tag>.npz (states and, if any, carried, both aligned with the forward
+    states, plus extra) and <stem>-back-<tag>-{white,pial}.vtk with the chord_errors of the
+    last state against c0. Returns the paths, npz first."""
+    stem = f"{states_path.stem}-back-{tag}"
+    out = dict(faces=F, states=np.stack(back[::-1]), **extra)
+    if carried is not None:
         out["carried"] = np.stack(carried[::-1])
     paths = [states_path.with_name(f"{stem}.npz")]
     np.savez(paths[0], **out)
-    errors = chord_errors(c, S[0])
+    c = back[-1]
+    errors = chord_errors(c, c0)
     for name, V in (("white", c[:, :3]), ("pial", c[:, 3:])):
         paths.append(states_path.with_name(f"{stem}-{name}.vtk"))
         _write(paths[-1], V, F, errors)
     return tuple(paths)
+
+
+def kernel_backflow(states_path: Path, *, width=5.0, ridge=0.1, carry=None):
+    """Backward flow without fitting (the default): each stage k + 1 -> k moves points by the
+    Gaussian-kernel interpolant of the forward flow's own vertex displacements, in R^3.
+
+    Centres x are the white and pial vertices of state k + 1 (2n points), the momenta a solve
+    (K + ridge I) a = state k - state k + 1 with K = exp(-|x_i - x_j|^2 / width^2), and every
+    point p moves once by v(p) = sum_j K(p, x_j) a_j (one explicit step). With ridge > 0, a
+    minimises |v|_V^2 + |v(x) - displacement|^2 / ridge: a one-step LDDMM fit with a point-
+    correspondence data term, in closed form. The defaults keep every stage invertible on
+    oasis4 with flow()'s 4 substeps (docs/backward-flow-ablation.md, experiment 7). Each
+    stage's Jacobian determinant is checked at every carried point; points where it is <= 0
+    are logged and counted in `folds`.
+
+    states_path: the .npz written by flow.flow(); the flow starts from the last CMCF iterate.
+    carry: optional points (p, 3) at the last CMCF iterate, e.g. srep.depth_points of the
+        s-rep's chords there: gray-matter points and surface points move by the same maps.
+
+    Writes <stem>-back-kernel.npz (states (K+1, n, 6) and, with carry, carried (K+1, p, 3),
+    aligned with the forward states; folds (K,), the points with det <= 0 per stage) and
+    <stem>-back-kernel-{white,pial}.vtk as backflow() does. Returns the paths, npz first.
+    """
+    z = np.load(states_path)
+    F, S = z["faces"].astype(np.int64), z["states"][:-1]  # drop the Q state
+    n = S.shape[1]
+    if carry is not None and (carry.ndim != 2 or carry.shape[1] != 3):
+        raise ValueError(f"carry must be (p, 3) points, not {carry.shape}")
+    extra = np.zeros((0, 3)) if carry is None else np.asarray(carry, float)
+
+    # fp32: fp64 KeOps is ~100x slower on consumer GPUs, and CG converges as well in fp32.
+    # Coordinates are centred to keep fp32 cancellation small.
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    center = S[-1].reshape(-1, 3).mean(0)
+
+    def points(c):
+        return np.concatenate([c[:, :3], c[:, 3:]]) - center
+
+    def tensor(a):
+        return torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float32, device=device)
+
+    def kernel(p, x):
+        return (-Vi(p).sqdist(Vj(x)) / width**2).exp()
+
+    p = tensor(np.concatenate([points(S[-1]), extra - center]))
+    eye = torch.eye(3, dtype=p.dtype, device=device)
+    back, carried, folds = [S[-1]], [extra], []
+    for k in range(len(S) - 1, 0, -1):
+        x = tensor(points(S[k]))
+        a = kernel(x, x).solve(Vi(tensor(points(S[k - 1]) - points(S[k]))), alpha=ridge)
+        v = (kernel(p, x) * Vj(a)).sum(1)
+        # Dv(p) = -2 / width^2 sum_j K(p, x_j) a_j (p - x_j)^T
+        ax = (a[:, :, None] * x[:, None, :]).reshape(-1, 9)
+        M = (kernel(p, x) * Vj(ax)).sum(1).reshape(-1, 3, 3)
+        dv = -2 / width**2 * (v[:, :, None] * p[:, None, :] - M)
+        det = torch.linalg.det(eye + dv)
+        folds.append(int((det <= 0).sum()))
+        p = p + v
+        q = p.cpu().numpy().astype(np.float64) + center
+        back.append(np.hstack(np.split(q[: 2 * n], 2)))
+        carried.append(q[2 * n :])
+        msg = f"kernel {k} -> {k - 1}: min det {det.min().item():.3f}"
+        if folds[-1]:
+            logger.warning(f"{msg}, {folds[-1]} points with det <= 0 (not invertible there)")
+        logger.info(f"{msg}\n  {_summary(chord_errors(back[-1], S[k - 1]))}")
+    return _save(
+        states_path, "kernel", F, S[0], back, carried if carry is not None else None,
+        folds=np.array(folds[::-1]),
+    )
