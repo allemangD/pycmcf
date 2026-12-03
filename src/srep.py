@@ -31,17 +31,15 @@ sphere mesh (the triangulation at the d_i) as a face and barycentric weights: a 
 projection, in the ellipsoid's normalised coordinates, onto the triangulated chord surface.
 flow() keeps the triangulation, so the same face and weights give the sample in every state.
 
-surface_srep evaluates them on the original chords (state 0). This needs no backward flow
-and is exact: the forward mesh already carries the correspondence. Its midpoint is a skeletal
-point and its two halves are the spokes, and the chord has its true length.
-
-For points inside the gray matter as well, carry depth_points of the s-rep's chords at the
-last CMCF iterate through backflow.kernel_backflow, which moves surface and interior points by
-the same maps. Interior points end slightly pial-ward of their depth on the straight chord at
-state 0 (s about tau + 0.1; an open question, docs/backward-flow-ablation.md, experiment 7). The fitted R3 backward
-flow drifts much more with its 5 mm kernel (docs/backward-flow-ablation.md, experiment 6).
-Shooting points of the chord surface in R6 fails where CMCF dilated small triangles
-(experiment 5).
+surface_srep resamples the original chords (state 0) at those faces and weights. That is the
+whole map back to the original object: the registration fixed the chords, and with them the
+interior structure and tau, before the flow simplified anything, so the only thing left to
+determine is the (theta1, theta2) of each chord, and the fixed triangulation carries it
+exactly. The resampled chord's midpoint is a skeletal point, its two halves are the spokes, and
+it has its true length. Points inside the gray matter are at depth tau along the resampled
+chord (depth_points). No backward flow is needed, and none is used; the backward flows that
+were tried are recorded in docs/backward-flow-ablation.md ("Decision: resampling, no backward
+flow").
 """
 
 import logging

@@ -6,7 +6,7 @@ surfaces.
 
 N_THETA latitude bands (N_THETA - 1 rings) and N_PHI longitudes. Latitudes are the
 equal-area quantiles of this case (srep.latitude_cdf at the last CMCF iterate, with the
-uniform floor), pole and meridian L and S (LSA), as in examples/main-backflow.py.
+uniform floor), pole and meridian L and S (LSA), as in examples/main-srep.py.
 Writes, with prefix <out_dir>/srep-<N_THETA>x<N_PHI>:
 
   - -sampling.npz (srep.save_sampling) and .npz (chords, theta, faces, face, bary, ellipsoid);
@@ -22,8 +22,8 @@ from pathlib import Path
 import numpy as np
 
 import common  # noqa: F401  (puts src/ on the path)
-from backflow import _write
 from srep import equal_area_latitudes, latitude_cdf, sampling, save_sampling, surface_srep
+from vtkio import write_vtk
 
 parser = argparse.ArgumentParser()
 parser.add_argument("states", type=Path)
@@ -63,5 +63,5 @@ for name, V in parts.items():
           f"  aspect {np.percentile(aspect, q).round(2)}")
     per_point = np.zeros(len(V))
     per_point[1:-1] = np.vstack([aspect, aspect[-1:]]).ravel()  # last ring reuses its neighbour
-    _write(Path(f"{prefix}-{name}.vtk"), V, fit.grid_faces,
+    write_vtk(Path(f"{prefix}-{name}.vtk"), V, fit.grid_faces,
            {"theta1": fit.theta[:, 0], "theta2": fit.theta[:, 1], "aspect": per_point})

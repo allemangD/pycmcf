@@ -3,15 +3,10 @@ import logging
 import torch
 from torch import Tensor
 
+from chordal.differentiable_geometry import normals_areas_curvature
 from deformetrica.core.observations import SurfaceMesh
 from deformetrica.support import utilities
 from deformetrica.support.kernels import AbstractKernel
-
-from chordal.differentiable_geometry import (
-    normals_areas_curvature,
-    vertex_tangent_planes,
-    voronoi_areas,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -231,12 +226,10 @@ class MultiObjectAttachment:
         """
         Returns the extended varifold distance between the source (at `points`) and the target.
 
-        Features are H0, fixed on each object: its `features` array (n, k) if set (e.g. H0
-        carried through a flow), otherwise H of the object's own initial points (R^3 only),
-        computed once and stored as `features`. They are constants: no gradient flows
-        through them.
-        Tangent planes: unit normals in R^3, unit tangent 2-vectors in other dimensions.
-        The target's geometry and norm are computed once and cached on the target.
+        R^3 only. Features are H0, fixed on each object: H of the object's own initial
+        points, computed once and stored as `features`. They are constants: no gradient
+        flows through them. The target's geometry and norm are computed once and cached on
+        the target.
         """
         device, _ = utilities.get_best_device(kernel.gpu_mode)
 
@@ -246,21 +239,14 @@ class MultiObjectAttachment:
         def h0(obj):
             if getattr(obj, "features", None) is None:
                 x = torch.as_tensor(obj.points, dtype=torch.float64)
-                if x.shape[1] != 3:
-                    raise ValueError(
-                        f"extended varifold in R^{x.shape[1]} needs `features` on both "
-                        "objects; H from the points is only defined in R^3"
-                    )
                 with torch.no_grad():
                     obj.features = normals_areas_curvature(x, faces(obj, x.device))[2]
             return obj.features
 
         def geometry(x, obj):
-            f = faces(obj, x.device)
-            if x.shape[1] == 3:
-                n, a, _ = normals_areas_curvature(x, f, curvature=False)
-            else:
-                n, a = vertex_tangent_planes(x, f), voronoi_areas(x, f)
+            if x.shape[1] != 3:
+                raise ValueError(f"extended varifold is R^3 only, not R^{x.shape[1]}")
+            n, a, _ = normals_areas_curvature(x, faces(obj, x.device), curvature=False)
             h = torch.as_tensor(h0(obj), dtype=x.dtype, device=x.device)
             return tuple(t.to(device) for t in (x, a, n, h.reshape(len(x), -1)))
 

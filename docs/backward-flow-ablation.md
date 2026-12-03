@@ -1,32 +1,29 @@
-# Backward flow and the annular s-rep: initial implementation
+# Backward flow and the annular s-rep
 
-This document records the decisions made, and the questions answered, while building a baseline backward flow and the
-annular s-rep (`devel/allemang-2026.pdf`, §3.1 and §7 "future work"). It also sets out the plan for the four-case
-ablation, which has not been run yet. The attachment fixes it depends on are
-in [extended-varifold-fixes.md](extended-varifold-fixes.md).
+This document records the decisions made, and the questions answered, while building the annular s-rep
+(`devel/allemang-2026.pdf`, §3.1 and §7 "future work") and the backward flows that were tried for it. The attachment
+fixes they depended on are in [extended-varifold-fixes.md](extended-varifold-fixes.md).
 
-**Status.** The initial implementation is complete:
+**Status.**
 
-- the forward flow stops while the chord surface is an ellipsoid (experiment 5);
-- the surface s-rep is a frozen (θ1, θ2) grid on the fitted ellipsoid, evaluated on the original chords with no backward
-  flow (`srep.surface_srep`, experiment 5);
-- the backward flow reproduces the forward states (R6, 0.06 / 0.30 mm at state 0). In R3 it can carry gray-matter points
-  together with the s-rep's surface points, as one diffeomorphism, but with the 5 mm kernel those points drift towards
-  the pial side and up to 27% leave the gray matter (experiment 6, negative);
-- the default backward flow is now `backflow.kernel_backflow`: no fitting, each stage interpolates the forward flow's
-  own displacements with a Gaussian kernel and moves points by one explicit step. With `flow()`'s steps capped at 1 mm
-  (experiment 8) it takes about 20 s per case, never folds on oasis4, and leaves about 1% of gray-matter points more than 0.5 mm outside the
-  gray matter (experiment 7). Interior points still sit about 0.1 of the thickness pial-ward of their straight-chord
-  depth; that is open.
+- The forward flow stops while the chord surface is an ellipsoid (experiment 5), with each iterate's step capped at
+  1 mm (experiment 8).
+- **The s-rep resamples the original chords; there is no backward flow** (see
+  [Decision: resampling, no backward flow](#decision-resampling-no-backward-flow)). The chords are fixed by the
+  registration before the flow simplifies anything, so the only thing left to determine is each chord's (θ1, θ2), and
+  the fixed triangulation carries it exactly. Interior points are at depth τ along the resampled chord.
+- The backward flows that were tried are removed from `src/`. They were the fitted LDDMM flow in R6 and R3
+  (experiments 1–6), the R^d extended varifold that the R6 flow needed, and the kernel-interpolated flow
+  (experiments 7–8). [Removed implementations](#removed-implementations) gives their mathematics and pseudocode, and why
+  each was dropped. The experiments below are kept as the record.
 
-**Main caveat: chord selection.** The chords these results use slide along the surfaces and are noisy
-(see [Chord selection](#chord-selection-caveat)). The forward flow regularises them, but the backward flow restores the
-noise, and the surface s-rep inherits it directly. Improving chord selection is the next step.
+**Main caveat: chord selection.** The chords slide along the surfaces and are noisy
+(see [Chord selection](#chord-selection-caveat)). The s-rep inherits them directly, interior included, so improving
+chord selection is the next step.
 
-Code: `src/flow.py` (forward flow, saves its states), `src/backflow.py` (backward flows: `kernel_backflow`, the
-default, and the fitted `backflow`), `src/srep.py` (s-rep),
-`examples/main-6d-flow.py` and `examples/main-backflow.py`. Helper scripts are in [`util`](util/);
-see [Helper scripts](#helper-scripts).
+Code: `src/flow.py` (forward flow, saves its states), `src/srep.py` (s-rep: ellipsoid, sampling, resampling),
+`examples/main-6d-flow.py` and `examples/main-srep.py`. Helper scripts are in [`util`](util/);
+see [Helper scripts](#helper-scripts). The removed code is at commit `74a92513`.
 
 ## Setup
 
@@ -34,7 +31,7 @@ see [Helper scripts](#helper-scripts).
 of the original chords c₀ = (u, v). A backward flow can therefore be scored per chord against the truth. The
 registrations themselves never see vertex indices; they only see the attachment, as in `register()`.
 
-**Metrics** (`backflow.chord_errors`, per chord):
+**Metrics** (`chord_errors`, per chord; removed with the backward flows):
 
 - `white_error` and `pial_error`: distance from each end to its true position (mm);
 - `chord_length_error`: |v − u| − |v₀ − u₀| (mm);
@@ -55,10 +52,10 @@ this base schedule into 4 with the same total rate (131 iterates on this case); 
 Experiment 8 replaced the whole schedule (`rate_0`, `growth`, `substeps`) with `max_step = 1` mm: each rate is set from
 the previous iterate's speed so that 95% of vertices move at most 1 mm (79 iterates on this case).
 
-**Backward flow default (`kernel_backflow()`):** R3, Gaussian kernel of width 5 mm, ridge λ = 0.1, one explicit step per
-stage (experiment 7). The fitted `backflow()` below is the baseline of experiments 1–6.
+**Kernel backward flow (`kernel_backflow()`, removed):** R3, Gaussian kernel of width 5 mm, ridge λ = 0.1, one explicit
+step per stage (experiment 7). The fitted `backflow()` below was the baseline of experiments 1–6.
 
-**Fitted backward flow defaults (`backflow()`):**
+**Fitted backward flow defaults (`backflow()`, removed):**
 
 - dense LDDMM, with the control points at the template vertices;
 - deformation and data kernels both 5 mm;
@@ -92,10 +89,186 @@ stage (experiment 7). The fitted `backflow()` below is the baseline of experimen
    exact correspondence at every stage, so the fit is unnecessary: the ridge-regularised kernel interpolant of the
    displacements is the closed-form one-step LDDMM fit with a point-correspondence data term. Euler steps over
    geodesic shooting, W = 5 mm, λ = 0.1, with forward steps of at most 1 mm (experiment 8; experiment 7 used 4
-   substeps of the experiment 3 schedule).
+   substeps of the experiment 3 schedule). *Superseded by decision 10.*
 9. **Cap the forward step, not the rate (experiment 8).** The backward flow's tolerance is a distance (a fraction of
    the kernel width), so `flow()` takes it as its one schedule parameter, `max_step`, instead of a rate schedule tuned
-   per case.
+   per case. Kept after decision 10: it still spaces the saved states evenly in mm.
+10. **Resampling, no backward flow.** The registration fixes the chords, so the s-rep resamples them at the (θ1, θ2)
+    of the fitted ellipsoid, and interior points lie along them at depth τ. Every backward flow is removed; see
+    [Decision: resampling, no backward flow](#decision-resampling-no-backward-flow).
+11. **No R6 diffeomorphisms.** They can only carry chords, which the forward mesh already corresponds. The R6 fitted
+    flow and the R^d attachment are removed (same section).
+
+## Decision: resampling, no backward flow
+
+This decision followed feedback from S. Pizer. It supersedes decision 8, and with it every backward flow below.
+
+**Degrees of freedom.** The two methods set the same coordinates, in a different order:
+
+| Step | Earlier s-rep methods | This method |
+|---|---|---|
+| 1 | take a boundary | take a boundary (white and pial surfaces) |
+| 2 | simplify the boundary | set the interior structure: chords, from the registration |
+| 3 | set the interior structure (skeleton, spokes) | set τ along each chord |
+| 4 | set the coordinates (θ1, θ2, τ) | simplify the boundary: chordal CMCF |
+| 5 | | set (θ1, θ2) on the fitted ellipsoid |
+
+Here the registration fixes the chords before anything is simplified. Each chord joins corresponding white and pial points, and its skeletal point is its midpoint, collinear with it. A backward flow therefore has no freedom over the chords: their shape, their length and τ along them are already fixed. All it could determine is each chord's (θ1, θ2), and the forward flow already determines that exactly. `flow()` keeps the triangulation, so the face and barycentric weights of a sample at the last iterate name the same material point at state 0. The backward map is exactly the inverse of the forward flow. Nothing needs to be fitted, interpolated or shot, and there is no grid to resample through intermediate states.
+
+**The s-rep is a resampling of the original chords** (`srep.fit_srep`, `srep.surface_srep`, `srep.interpolate`, `srep.depth_points`; `examples/main-srep.py`):
+
+    input: original chords c⁰ᵢ = (uᵢ, vᵢ) ∈ R⁶ on faces F; the last CMCF iterate cᴷ
+    fit cᴷᵢ ≈ μ + A dᵢ with |dᵢ| = 1, A ∈ R^{6×3}; orient A by pole and meridian
+    for each sample (θ1, θ2) with unit direction d(θ1, θ2):
+        (f, β) ← the closest point to d on the sphere mesh (dᵢ, F)    # face, barycentric weights
+        (u(θ), v(θ)) = Σₖ βₖ c⁰_{F[f, k]}                              # resampled chord at state 0
+    skeletal point  s(θ) = (u(θ) + v(θ)) / 2;  spokes  u(θ) − s(θ),  v(θ) − s(θ)
+    interior point  x(θ, τ) = (1 − τ) u(θ) + τ v(θ),  τ ∈ [0, 1]
+
+**Consequences.**
+
+- **The backward flows answer a question the method does not ask.** All of them are removed from `src/`; commit
+  `74a92513` is the last that has them. [Removed implementations](#removed-implementations) records what they computed
+  and why each was dropped.
+- **τ is linear along the straight chord, by definition.** The pial-ward drift of experiments 6 and 7 measured how far
+  a flowed interior map strays from it, so it is no longer a defect of the s-rep. Straight chords also leak less:
+  0.0 / 0.2 / 0.1% of points more than 0.5 mm outside the gray matter at τ = .25 / .5 / .75, against about 1% for the
+  kernel backflow.
+- **Interior quality now rests on chord quality alone** (see [Chord selection](#chord-selection-caveat)). The chords
+  are still oblique (46° from the white normal) and noisy (29° neighbour spread), so improving the registration is
+  what improves the interior.
+- **The sampling density is set by CMCF.** Equal-area latitudes even it out from pole to pole only. Within a band,
+  grid cells vary 17–26× in area on the original surface, because CMCF crushes some regions and stretches others. A
+  template, i.e. a uniform remeshing of an early forward state (about 8 mm of q95 motion on oasis4), would set the
+  (θ1, θ2) samples instead of a latitude/longitude grid. Not yet implemented.
+
+**R6 diffeomorphisms are not useful for these correspondences.** A diffeomorphism of R⁶ is generated by momenta on
+points of R⁶, and it moves only points of R⁶, i.e. chords. A single point of R³, such as a gray-matter point, a label
+location or a landmark, has no image under it. Chords are the only objects it can carry, and the forward mesh already
+corresponds them exactly. So the R⁶ machinery is removed as well: the R6 fitted backward flow, and the extended varifold
+attachment in R^d with tangent 2-vectors. The 2-vector construction itself is sound: it reduces exactly to normals in
+R³ and gives a valid kernel in any dimension. Its derivation and checks stay in
+[fix 6](extended-varifold-fixes.md#6-generalisation-to-rd-removed).
+
+## Removed implementations
+
+Code: `src/backflow.py` and the R^d parts of the attachment, at commit `74a92513`; the scripts are listed under
+[Helper scripts](#helper-scripts). In all three, the forward states S₀, …, S_K come from `flow()` as chords (n, 6) on
+faces F, and the backward flow runs from the last CMCF iterate S_K to S₀. Each was scored per chord against the true
+state it targets (`chord_errors`):
+
+- white error |u − u⁰| and pial error |v − v⁰|, in mm;
+- chord length error |v − u| − |v⁰ − u⁰|, in mm;
+- chord angle ∠(v − u, v⁰ − u⁰), in degrees.
+
+### Fitted staged LDDMM backward flow (`backflow`; experiments 1–6)
+
+Each stage k + 1 → k was a dense LDDMM registration: one control point per point x, initial momenta p, and geodesic
+shooting
+
+    ẋ = K(x, x) p,    ṗ = −½ ∂ₓ (pᵀ K(x, x) p),    K(x, y) = exp(−|x − y|² / σ_V²),
+
+integrated over unit time with RK2 and 5 time points. The momenta minimised
+
+    E(p) = Σ_objects A(φ_p(x)[rows], target) / σ_noise² + pᵀ K(x, x) p,
+
+by scipy L-BFGS-B from p = 0 (at most 100 iterations, `ftol` 1e-8, memory 15), with gradients from autograd through
+deformetrica's `Exponential` and `MultiObjectAttachment`. The defaults were:
+
+- deformation and data kernel widths σ_V = 5 mm;
+- feature kernel width 1/5 mm⁻¹;
+- σ_noise = 1.
+
+A is the extended varifold distance. Each chord carried the features H⁰ = [H(u⁰), H(v⁰)], unchanged on both sides
+(decision 1).
+
+- **R6 (baseline):** x is the chords (n, 6), with one attachment against S_k. Tangent planes are unit 2-vectors, as in
+  the next section.
+- **R3 (ablation):** x = [u; v] (2n, 3), one deformation of R³, with two attachments: white → white and pial → pial.
+- **Carried points q:** appended as control points with zero momenta. Their momenta stay zero, since ṗ is quadratic in
+  p, so they ride the same integrator without changing the field.
+
+```
+c ← S_K;  q ← carried points at S_K
+for k = K, …, 1:
+    x  ← points(c)                                   # R6: c;  R3: [u; v]
+    p* ← argmin_p  A(shoot(x, p), S_{k−1}) / σ² + pᵀ K(x, x) p
+    (x, q) ← shoot([x; q], [p*; 0]);  c ← chords(x)  # chained: the next stage starts from this result
+return c, q
+```
+
+Results:
+- R6 reproduced state 0 to 0.06 / 0.31 mm (white p50 / p95) in about 30 minutes (experiment 2).
+- R3 lost the chord coupling: 37% of chords ended more than 10° off (experiment 4).
+- Gray-matter points carried in R3 drifted pial-ward, and up to 27.5% left the gray matter (experiment 6).
+
+**Why removed:**
+- Surface samples need no backward flow: scheme D is exact (experiment 5), and the fitted flow only reproduces it with
+  error.
+- R6 cannot carry points of R³.
+- With its 5 mm kernel, R3 cannot resolve the cortical thickness.
+- It took 20–50 minutes per case, and it depended on deformetrica internals and the R^d attachment.
+
+### Extended varifold in R^d (tangent 2-vectors)
+
+This was needed only by the R6 fitted flow.
+
+- **Tangent 2-vector of a face** with edges a, b ∈ R^d: t = a ∧ b, stored as its Plücker coordinates
+  (aᵢ bⱼ − aⱼ bᵢ) for i < j, which number 3 in R³ and 15 in R⁶. Its norm |t| is twice the face area.
+- **Vertex 2-vector:** the area-weighted sum of its faces' 2-vectors, normalised.
+- **Kernel:** (t_x · t_y)² in place of (n_x · n_y)². For unit 2-vectors, t_x · t_y = cos θ₁ cos θ₂, where θ₁ and θ₂
+  are the principal angles between the two planes. In R³, θ₁ = 0 and this is n_x · n_y.
+- **Areas and cotangents** use the Lagrange identity |a × b|² = |a|²|b|² − (a · b)², which holds in any dimension.
+
+The derivation, the checks and the NaN fix it needed are in fixes 6 and 7 of
+[extended-varifold-fixes.md](extended-varifold-fixes.md). Removed: `vertex_tangent_planes` and the R^d branch of
+`extended_varifold_distance`, which is now R³ only. The KeOps reductions are still compiled per dimension on first
+use; that code is not R⁶-specific, and it is shorter than the fixed-dimension version.
+
+### Kernel-interpolated backward flow (`kernel_backflow`; experiments 7, 8)
+
+No fitting. Each stage interpolated the forward flow's own vertex displacements with a Gaussian kernel in R³ and moved
+every carried point by one explicit step:
+
+```
+p ← [u; v] of S_K, then the carried points          # (2n + m, 3), centred, fp32
+for k = K, …, 1:
+    x ← [u; v] of S_k                                # centres (2n, 3)
+    Δ ← [u; v] of S_{k−1} − x                        # the forward displacements, reversed
+    solve (K(x, x) + λ I) a = Δ                      # KeOps conjugate gradient
+    v(p)  = Σⱼ K(p, xⱼ) aⱼ
+    Dv(p) = −(2 / W²) Σⱼ K(p, xⱼ) aⱼ (p − xⱼ)ᵀ
+    count points with det(I + Dv(p)) ≤ 0             # folds
+    p ← p + v(p)                                     # Euler
+```
+
+The defaults were W = 5 mm and λ = 0.1, with K(x, y) = exp(−|x − y|² / W²). With λ > 0, a minimises
+‖v‖²_V + |v(x) − Δ|² / λ, so each stage is the closed-form one-step LDDMM fit with a point-correspondence data term.
+Centres land at Δ − λa: exact up to the ridge, with no linearisation error.
+
+The shooting variant instead integrated the geodesic from (x, a) over unit time, with Heun and 5 time points:
+
+    ẋ = K(x, x) a,    ȧᵢ = (2 / W²) Σⱼ (aᵢ · aⱼ) K(xᵢ, xⱼ)(xᵢ − xⱼ),    ṗ = v_t(p).
+
+That is a diffeomorphism, but a solves the linear problem, not the shooting one, so the endpoints miss by the
+linearisation error.
+
+Results (experiments 7 and 8): Euler at W 5, λ 0.1 never folded and matched vertices to 0.46 / 1.29 mm. About 1% of
+interior points leaked, it took 20 s per case, and interior points ended at s ≈ τ + 0.07–0.1.
+
+**Why removed:** the interior is defined by the chord (see the decision above). The flowed map defines it differently,
+and the definition depends on the path:
+- **Path:** along the CMCF path the drift is +0.07. A straight-line path in R⁶ with the same endpoints, kernel and
+  stage count drifts +0.007, but matches vertices worse (1.41 / 7.82 mm) and leaks more (2.5–5.3%). The CMCF path is
+  the shorter of the two in the kernel's metric (1461 against 1546), so the drift does not measure distance from a
+  geodesic.
+- **Density:** the drift tracks how densely CMCF packs the vertices at the last iterate. The densest fifth of columns
+  drifts +0.18, the sparsest −0.05 (r = −0.22).
+- **Curvature:** local mean curvature does not predict it (|r| ≤ 0.10).
+- **Leakage and dependencies:** it leaks more than the straight chords, and it needed KeOps on a GPU.
+
+The diagnostics are in the untracked `data.sreps/drift/`.
+
 
 ## Experiment 1: single-shot coarse-to-fine (rejected)
 
@@ -142,7 +315,7 @@ edge length in R^6 is about 4.3 mm.
 - **The max error grows in the last steps**, from 0.9 mm at state 15 to 2.5 mm at state 0. These outliers have not been
   located yet.
 
-**Single step from the true state** ([`util`](util/backflow_step.py)), for comparison:
+**Single step from the true state** (`backflow_step.py` (removed; at `74a92513`)), for comparison:
 
 | Step | White error p50 / p95 before → after (mm) | Chord angle p50 before → after (°) |
 |---|---|---|
@@ -249,8 +422,8 @@ together.
 
 ## Experiment 5: annular s-rep on the ellipsoid
 
-Code: `src/srep.py` (`surface_srep`); `examples/main-backflow.py`. Scripts: [
-`ellipsoid_states.py`](util/ellipsoid_states.py) (fits per state), [`srep_schemes.py`](util/srep_schemes.py) (schemes A
+Code: `src/srep.py` (`surface_srep`); `examples/main-srep.py` (then `examples/main-backflow.py`). Scripts: [
+`ellipsoid_states.py`](util/ellipsoid_states.py) (fits per state), `srep_schemes.py` (removed; at `74a92513`) (schemes A
 and B, failure analysis), [`plot_latitude_area.py`](util/plot_latitude_area.py) (latitudes).
 
 **Stop the forward flow while the surface is an ellipsoid.** An ellipsoid fit to each forward state (x = μ + A d, unit
@@ -305,7 +478,8 @@ uniform 32 × 64 grid, white error at state 0 against the barycentric point of s
 Shot points are carried as extra control points with zero momenta, so they share the mesh's integrator exactly (a
 separate non-dense shoot integrates differently: 0.02 mm per step).
 
-**Decision: D for the surface s-rep** (`srep.surface_srep`). Its chords have their true length, so no Q is needed. The
+**Decision: D for the surface s-rep** (`srep.surface_srep`). Decision 10 later extended this to the whole s-rep;
+the rest of this paragraph is the reasoning at the time. Its chords have their true length, so no Q is needed. The
 backward flow is kept for what the mesh cannot give: points off the surface. In R6 a point is a whole chord, so depth
 along it is linear by construction; gray-matter points need the R3 flow, carried together with the s-rep's surface
 points so that both come from one diffeomorphism. Applications that need only surface points use D; those that need both
@@ -359,7 +533,7 @@ form, and no ring moves by more than 0.5° (0.2° with α = 0.2), so the clean h
 
 ## Experiment 6: gray-matter points through the R3 backward flow (negative)
 
-[`interior_r3.py`](util/interior_r3.py). The s-rep grid (32 bands, α = 0.2, 1,986 samples) on the last CMCF iterate,
+`interior_r3.py` (removed; at `74a92513`). The s-rep grid (32 bands, α = 0.2, 1,986 samples) on the last CMCF iterate,
 with points at depths τ = 0, 0.25, 0.5, 0.75 and 1 along each sample chord, all carried by one R3 backward flow
 (`backflow(..., space="R3", carry=...)`; 35 steps, all at the iteration cap, ~20 minutes, no NaNs; mesh white error at
 state 0 0.55 / 1.43 mm). Compared at state 0 with the straight chords of the surface s-rep (D).
@@ -393,14 +567,14 @@ The prism test of the script (inverted tetrahedra between depth layers: 0% at st
 at state 0) is not a valid fold detector here: the grid triangles are ~8 mm wide, and in folded cortex a diffeomorphism
 can invert straight-edged tetrahedra of that size.
 
-**Status.** Superseded by experiment 7 for gray-matter points. The machinery stays (`carry`, `srep.depth_points`, the
-script), but carried gray-matter points are not usable with these settings. Candidates: a deformation kernel narrower than the thickness (1–2 mm), at least for the
+**Status.** Superseded by experiment 7 for gray-matter points, then by decision 10: gray-matter points are at depth τ
+along the resampled chord. `carry` was removed with the backward flows; `srep.depth_points` remains. Candidates: a deformation kernel narrower than the thickness (1–2 mm), at least for the
 steps where the thickness changes (states 30 → 10); more time points per step; or a column construction that does not
 rely on the flow (e.g. Laplace streamlines between the surfaces).
 
-## Experiment 7: kernel-interpolated backward flow (adopted)
+## Experiment 7: kernel-interpolated backward flow (adopted, then removed)
 
-[`kernel_backflow.py`](util/kernel_backflow.py), [`kernel_summary.py`](util/kernel_summary.py). Same case and chords as
+`kernel_backflow.py` (removed; at `74a92513`), `kernel_summary.py` (removed; at `74a92513`). Same case and chords as
 experiment 5 (35 base steps), with the forward schedule refined 1, 4 and 16 times (35, 131 and 511 stages; the refined
 flows stop slightly earlier and rounder: skeleton semi-axes 60.3 / 47.2 / 42.4 mm at m = 4 against 62.2 / 41.2 / 37.4).
 
@@ -448,7 +622,7 @@ All 36 runs (W 1.5, 2.5, 5; λ 1e-3, 1e-1; both modes; m 1, 4, 16) are in the un
   ratio. Open; see [Open questions](#open-questions).
 
 **Related: grid resolution and shooting against full resolution** ([`srep_grid.py`](util/srep_grid.py),
-[`srep_shoot.py`](util/srep_shoot.py); details in the untracked `data.sreps/README.md`). The 32×64 grid's cells are
+`srep_shoot.py` (removed; at `74a92513`); details in the untracked `data.sreps/README.md`). The 32×64 grid's cells are
 about 7 mm, 1.3× longer pole to pole than around (median); about 2.5 bands per longitude (e.g. 160×256) balances them,
 at about half the mesh's 2.8 mm edge. Finer grids show the decimated mesh's facets: scheme D's normals deviate from the
 full-resolution surface's as much as the decimated mesh's own do (white p50 12°), at 0.05 mm distance. Ellipsoid
@@ -457,7 +631,8 @@ sliding up to 7 mm along the surface from D at p95), since the flow only fits th
 full-resolution surface needs less decimation or a better registration, not a different transfer.
 
 **Adopted** (decision 8): `kernel_backflow(states, width=5.0, ridge=0.1)` with `flow(..., substeps=4)`. The m = 4 run of
-the sweep is reproduced by `kernel_backflow` to 4 µm. The forward schedule was then replaced by experiment 8.
+the sweep is reproduced by `kernel_backflow` to 4 µm. The forward schedule was then replaced by experiment 8, and the
+kernel backward flow itself was removed by decision 10.
 
 ## Experiment 8: forward steps capped by speed (adopted)
 
@@ -524,7 +699,10 @@ little on the schedule. The rate never reaches `rate_max` before the stop on thi
   regularity to choose another pairing, which is why both reproduce the forward correspondence (0.06 mm in R6, 0.65 mm
   in R3). So the backward flow does not regularise chord selection; that has to happen at the registration.
 
-## Plan: four-case ablation (not run)
+## Plan: four-case ablation (dropped)
+
+Dropped with the backward flows (decision 10). It was an ablation of the fitted backward flow's attachment.
+
 
 A progression from the upstream baseline to the final method. Rows 1 and 4 are the endpoints that matter; rows 2 and 3
 are intermediate controls.
@@ -545,24 +723,24 @@ inherit the older chords.
 
 ## Open questions
 
-- **Pial-ward drift of gray-matter points.** With `kernel_backflow`, interior points end at s ≈ τ + 0.1 along the
-  straight chord (experiment 7), with ±0.2–0.35 scatter per point. It doesn't depend on the stage size and doesn't
-  follow equivolume depth. A candidate cause is the chords themselves: the straight chord at state 0 is oblique and
-  noisy, so it may be the wrong reference. Compare with a smooth column construction (e.g. Laplace streamlines).
-- **Chord selection.** Re-register with the current `register()` (fixes 2, 3 and 7), and perhaps a less decimated mesh
-  or stronger regularity, then rerun [`chord_quality.py`](util/chord_quality.py).
-  See [Chord selection](#chord-selection-caveat).
+- **Chord selection.** Re-register with the current `register()` (fixes 2, 3 and 7), and perhaps a less decimated
+  mesh or stronger regularity, then rerun [`chord_quality.py`](util/chord_quality.py). The interior of the s-rep is the
+  chords, so this is now the main lever. See [Chord selection](#chord-selection-caveat).
+- **Sampling density.** A template sampling (a uniform remeshing of an early forward state) in place of the
+  latitude/longitude grid; see decision 10.
+- **Faceting.** Resampled points are barycentric on the decimated mesh, so their normals deviate from the
+  full-resolution surface's as much as the decimated mesh's do (white p50 12°; experiment 7, "Related"). This needs
+  less decimation or a map to the full-resolution surface.
 - **Segmentation tubes.** The callosal sulcus has thin tube artefacts (experiment 5). A numerical detector: inward
   thickness (shape diameter) under ~1 mm, convex across with radius about half that, near-zero curvature along, an
   elongated connected component, and a normal outward gap. The 90% decimated mesh smooths them below these thresholds (≤
   2% of hot-spot vertices under 1 mm), so calibrate on the full-resolution surfaces.
-- **Skipping states.** Superseded for `kernel_backflow` by experiment 8: the early steps are no longer small.
-- **Outliers.** Which vertices reach the 2.5 mm max error in the last ten steps, and why? The per-vertex errors are in
-  the output VTKs.
-- **Convergence.** Most steps hit the 100-iteration cap. Does a higher cap, or another noise std, change the picture?
-- **Kernel widths.** Fixed at 5 mm. Detail is removed fine to coarse, so the widths should probably follow the flow.
-- **Optimism.** The targets are the exact forward states, and H⁰ is identical on both sides. A backward flow for a case
-  without its own forward states (e.g. from a population s-rep) would have neither advantage.
+
+These questions closed with decision 10:
+- the pial-ward drift of flowed gray-matter points (see "Why removed" under the kernel flow);
+- skipping states;
+- the fitted flow's outliers, convergence and kernel widths;
+- the optimism of fitting against exact forward states.
 
 ## Helper scripts
 
@@ -571,31 +749,26 @@ All in [`util`](util/); run from the repository root (they put `src/` on the pat
 | Script | Purpose | Used for |
 |---|---|---|
 | `common.py` | VTK reader, path setup | — |
-| `check_geometry.py` | 2-vectors vs normals, areas vs igl, R^6 lift, principal angles, gradcheck | fix 6 |
+| `check_geometry.py` | normals and Voronoi areas vs igl, gradcheck (R³; the R⁶ checks were removed with the 2-vectors) | fixes 1, 6 |
 | `check_attachment.py` | H range and ψ, attachment value and gradient, directional derivative check, H⁰ fixed | fixes 2, 3, 6 |
 | `register_repro.py` | `register()` into a scratch directory | fix 7 |
 | `flow_schedule_sweep.py` | forward-flow rate schedules; writes each variant's states (needs `flow()` from before experiment 8) | experiment 3 |
 | `surface_crossings.py` | white/pial crossings per forward state | experiment 4 |
-| `backflow_step.py` | one backward step from the true state, R6 or R3 | experiments 2, 4 |
-| `compare_backflow.py` | per-state errors of one or more backward runs | experiments 2–4 |
 | `plot_latitude_area.py` | cortical area density over θ1 and ring latitudes, over one or more cases | experiment 5 |
 | `ellipsoid_states.py` | ellipsoid fit and mean speed per forward state | experiment 5 |
-| `srep_schemes.py` | s-rep samples shot through the R6 backward flow (schemes A, B), failure analysis, compression VTKs | experiment 5 |
-| `srep_grid.py` | surface s-rep at any grid resolution, with grid spacing and cell aspect on the surfaces | experiment 7 |
+| `srep_grid.py` | s-rep at any grid resolution, with grid spacing and cell aspect on the surfaces | experiment 7 |
+| `chord_quality.py` | chords as columns: obliquity, neighbour spread, leaving the gray matter, inverted prisms; forward-flow regularisation | chord selection |
+
+Removed with the backward flows; they ran against `src/backflow.py` and are at commit `74a92513`:
+
+| Script | Purpose | Used for |
+|---|---|---|
+| `backflow_step.py` | one backward step from the true state, R6 or R3 | experiments 2, 4 |
+| `compare_backflow.py` | per-state errors of one or more backward runs | experiments 2–4 |
+| `srep_schemes.py` | s-rep samples shot through the R6 backward flow (schemes A, B), failure analysis | experiment 5 |
+| `interior_r3.py` | s-rep surface and gray-matter points carried by the R3 backward flow, vs straight chords | experiment 6 |
 | `srep_shoot.py` | ellipsoid samples shot through the fitted R6 or R3 backward flow, against scheme D and full resolution | experiment 7 |
 | `kernel_backflow.py` | kernel-interpolated backward flow, Euler or shooting, any width and ridge (the sweep) | experiment 7 |
 | `kernel_summary.py` | summary table of `kernel_backflow.py` runs | experiment 7 |
-| `interior_r3.py` | s-rep surface and gray-matter points carried by the R3 backward flow, vs straight chords | experiment 6 |
-| `chord_quality.py` | chords as columns: obliquity, neighbour spread, leaving the gray matter, inverted prisms; forward-flow regularisation | chord selection |
 
-Example, from the repository root:
-
-    python docs/util/flow_schedule_sweep.py data/oasis4-inner-decimated.vtk \
-        data/oasis4-outer-decimated-recon.vtk /tmp/sweep
-    python -c "import sys; sys.path.insert(0, 'src'); from pathlib import Path; \
-        from backflow import backflow; backflow(Path('/tmp/sweep/default/oasis4-inner-decimated-flow-states.npz'))"
-    python docs/util/compare_backflow.py /tmp/sweep/default/oasis4-inner-decimated-flow-states.npz \
-        /tmp/sweep/default/oasis4-inner-decimated-flow-states-back-R6.npz
-
-The full backward runs use `src/backflow.py` directly. `examples/main-backflow.py` freezes the s-rep sampling, writes
-each case's surface s-rep, and runs the R6 and R3 backward flows on the states written by `examples/main-6d-flow.py`.
+To run one, check out that commit in a worktree (`git worktree add /tmp/bf 74a92513`) and run it from there.

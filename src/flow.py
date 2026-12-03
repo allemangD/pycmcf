@@ -33,8 +33,9 @@ def flow(
     """Chordal CMCF of the chord surface (u, v) in R^6, then the chord-length projection Q.
 
     max_step: the distance (mm) that 95% of the white and pial vertices stay within in one
-        iterate, which bounds every stage of the backward flow; keep it well below
-        backflow.kernel_backflow's width. Each rate is max_step over the previous iterate's
+        iterate, so the saved states are spaced evenly in mm rather than by a tuned rate
+        schedule (it was chosen to bound the stages of a backward flow, since removed;
+        docs/backward-flow-ablation.md, experiment 8). Each rate is max_step over the previous iterate's
         speed (that 95th percentile / rate; the first from the explicit estimate M^-1 L c,
         which overestimates). CMCF slows down and implicit Euler moves less than linearly in
         the rate, so this rarely overshoots; an iterate that does is redone at a
@@ -96,7 +97,7 @@ def flow(
     rate = min(max_step / q95(ll @ cc / mm.diagonal()[:, None]), rate_max)
     retries = 0
 
-    # every iterate in the input frame, for the staged backward flow
+    # every iterate in the input frame (the s-rep uses the first and the last)
     states = [cc + cc_cent]
     rates = []
 

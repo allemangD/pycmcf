@@ -10,6 +10,10 @@ upcoming ShapeMI paper.
 - `register.py` invokes Deformetrica with extended varifold attachment to find
   chords.
 - `flow.py` implements chordal CMCF on the registration output.
+- `srep.py` builds the annular s-rep: it fits an ellipsoid to the last CMCF iterate for
+  the (theta1, theta2) coordinates and resamples the original chords there (no backward
+  flow; see `docs/backward-flow-ablation.md`).
+- `vtkio.py` writes meshes with per-point arrays.
 
 All parameter defaults are those values described in the paper. The scripts in
 `examples` invoke each step on input paths which should be updated to point to

@@ -23,7 +23,14 @@ from deformetrica.core.model_tools.attachments.multi_object_attachment import (
 from deformetrica.core.observations import SurfaceMesh
 from deformetrica.support.kernels.keops_kernel import KeopsKernel
 
-from backflow import mean_curvature
+from chordal.differentiable_geometry import normals_areas_curvature
+
+
+def mean_curvature(V, F):
+    """H as the attachment computes it: <(L x) / a, n>."""
+    with torch.no_grad():
+        return normals_areas_curvature(torch.from_numpy(V), torch.from_numpy(F))[2].numpy()
+
 
 width = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
 (u, Fu), (v, Fv) = read_vtk(sys.argv[1]), read_vtk(sys.argv[2])

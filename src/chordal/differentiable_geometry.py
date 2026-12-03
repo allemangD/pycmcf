@@ -9,9 +9,9 @@ self-term becomes a plain repulsion that pushes sulcal fundi into the white matt
 docs/extended-varifold-fixes.md, fix 1). Checked on oasis4-inner-decimated: normals, areas,
 cotangent Laplacian and H match igl to round-off.
 
-Normals and H are R^3 only. Areas, cotangents and tangent 2-vectors work in any dimension
-(used in R^6 by the backward flow). Degenerate triangles are handled by clamping inside the
-square root (see _double_area and docs/extended-varifold-fixes.md, fix 7).
+R^3 only. (Tangent 2-vectors for an attachment in R^d, used by an R^6 backward flow, were
+removed with it: docs/extended-varifold-fixes.md, fix 6.) Degenerate triangles are handled by
+clamping inside the square root (see _double_area and docs/extended-varifold-fixes.md, fix 7).
 """
 import torch
 
@@ -27,39 +27,9 @@ def vertex_normals(x, F):
 
 
 def _double_area(a, b):
-    """|a x b| = 2 * triangle area, in any dimension (Lagrange identity)."""
+    """|a x b| = 2 * triangle area (Lagrange identity, so no cross product)."""
     aa, bb, ab = (a * a).sum(1), (b * b).sum(1), (a * b).sum(1)
     return (aa * bb - ab * ab).clamp_min(1e-30).sqrt()  # finite gradient at 0
-
-
-def vertex_tangent_planes(x, F):
-    """Area-weighted unit tangent 2-vectors, in any ambient dimension d.
-
-    A face with edges a, b spans the 2-vector a ^ b, stored as its d(d-1)/2 Pluecker
-    coordinates a_i b_j - a_j b_i (i < j): 3 in R^3, 15 in R^6. Its norm is |a x b|, twice
-    the face area, and it plays the role of the face normal a x b. In R^3 the two are the same
-    vector up to sign and ordering of components (Hodge duality), so every inner product, and
-    hence the varifold kernel, is unchanged.
-
-    The varifold term (n_x . n_y)^2 becomes (t_x . t_y)^2. For unit 2-vectors of two planes,
-    t_x . t_y = cos(theta_1) cos(theta_2), where theta_1, theta_2 are the principal angles
-    between the planes. In R^3 two planes always share a line, so theta_1 = 0 and this is the
-    cosine of the dihedral angle, n_x . n_y. In R^6 both angles are free: the kernel is 1 only
-    for identical planes and falls as either angle grows.
-
-    The vertex value sums its faces' 2-vectors (weighted by area, as for vertex normals) and
-    normalises. In R^3 any sum of 2-vectors is again a plane; in R^4 and up it need not be (it
-    can mix two planes), so at strongly curved vertices t is a unit 2-vector that only
-    approximates a tangent plane. The kernel stays a valid positive-definite kernel.
-    """
-    v0, v1, v2 = x[F[:, 0]], x[F[:, 1]], x[F[:, 2]]
-    a, b = v1 - v0, v2 - v0
-    i, j = torch.triu_indices(x.shape[1], x.shape[1], 1, device=x.device)
-    ft = a[:, i] * b[:, j] - a[:, j] * b[:, i]           # 2 * face area * unit 2-vector
-    vt = torch.zeros(len(x), len(i), dtype=x.dtype, device=x.device)
-    for k in range(3):
-        vt = vt.index_add(0, F[:, k], ft)
-    return vt / vt.norm(dim=1, keepdim=True).clamp_min(1e-12)
 
 
 def voronoi_areas(x, F):

@@ -2,7 +2,8 @@
 
 This document records the bugs found and fixed in the `ExtendedVarifold` attachment in our Deformetrica fork. It also
 covers the changes that let the attachment run in R^6 for the backward flow
-([backward-flow-ablation.md](backward-flow-ablation.md)).
+([backward-flow-ablation.md](backward-flow-ablation.md)). Those changes have since been removed with the backward flows
+(fix 6), and the attachment is R³ only again.
 
 The attachment is eqs. 1–6 of `devel/allemang-2026.pdf`: the varifold inner product, with an extra feature kernel ψ on
 the mean curvature field H⁰.
@@ -28,7 +29,7 @@ Helper scripts are in [`util`](util/). Each script states its usage in its docst
 | 3 | Source H recomputed on the deformed points instead of fixed H⁰                      | `e863ea43`, `39681a98`                                   |
 | 4 | Device assertions never ran                                                         | `4420a203`                                               |
 | 5 | `Varifold` restored to upstream semantics                                           | `76ffbf7a`                                               |
-| 6 | Generalisation to R^d (areas, tangent planes, KeOps per dimension)                  | `4420a203`, `e863ea43`, `39681a98`; docstring `2b9f323e` |
+| 6 | Generalisation to R^d (areas, tangent planes, KeOps per dimension); **removed**      | `4420a203`, `e863ea43`, `39681a98`; docstring `2b9f323e` |
 | 7 | NaN gradient at degenerate triangles (regression from 6); additive epsilon rejected | `2b9f323e`                                               |
 | 8 | Stopping on a single L-BFGS step; windowed relative-improvement rule                | `9ccd1121`, `984b7387`                                   |
 
@@ -96,9 +97,9 @@ refactor (fix 1) instead recomputed the source H from the *deformed* points at e
 through it. The target's H was cached, so only the source side was affected. This changed what the method matches: the
 current curvature rather than the original feature labels.
 
-**Fix.** H⁰ is a per-object constant: either the object's `features` array (n, k), or H of the object's own initial
-points, computed once and stored as `features`. No gradient flows through it; normals and areas still carry gradients.
-The same mechanism carries `[H⁰_white, H⁰_pial]` per chord in R^6.
+**Fix.** H⁰ is a per-object constant: H of the object's own initial points, computed once and stored as `features`. No
+gradient flows through it; normals and areas still carry gradients. Until fix 6 was removed, a preset `features`
+array (n, k) could stand in for it; the R6 backward flow used that to carry `[H⁰_white, H⁰_pial]` per chord.
 
 **Check** ([`util`](util/check_attachment.py)):
 
@@ -116,7 +117,22 @@ The fork's `varifold_distance` had been rewritten to the per-vertex form with ig
 from fix 1 and differs from upstream's per-face discretisation. It was restored byte-for-byte to upstream, so
 `"Varifold"` means what it means in Deformetrica. `"ExtendedVarifold"` keeps the per-vertex form.
 
-## 6. Generalisation to R^d
+## 6. Generalisation to R^d (removed)
+
+**Removed** at the commit after `74a92513`, with the backward flows. A diffeomorphism of R⁶ can only carry chords,
+which the forward mesh already corresponds exactly, so nothing used the attachment in R⁶ any more
+([backward-flow-ablation.md, decision 10](backward-flow-ablation.md#decision-resampling-no-backward-flow)). The
+following were removed:
+- `vertex_tangent_planes`;
+- the R^d branch of `extended_varifold_distance` (it now raises for d ≠ 3);
+- the R⁶ checks of `check_geometry.py`.
+
+Kept:
+- `voronoi_areas` with the Lagrange-identity areas, which are what make fix 7 possible;
+- KeOps reductions compiled per dimension on first use.
+
+The rest of this section is the record of the change.
+
 
 The backward-flow baseline runs the attachment on the chord surface c = (u, v) in R^6. Three places relied on R^3:
 
@@ -149,9 +165,9 @@ tensors have (point, 2-vector and feature dimensions), and cached. Net −21 lin
 | R^6 `torch.autograd.gradcheck` (2-vectors and areas)                                 | pass                                                   |
 | 3D attachment value, before vs after the refactor (float32, `oasis4` pair, σ = 4 mm) | 6.367820e6 / 6.367821e6, gradient norm 2.328775e4 both |
 
-The first five rows come from [`util`](util/check_geometry.py). The last row was measured with the H recomputation and
-width of that time (before fixes 2 and 3), by running [`util`](util/check_attachment.py) from a worktree of the previous
-commit and from the new tree.
+The first five rows come from `check_geometry.py` as of commit `74a92513`; the current script keeps only the R³ checks.
+The last row was measured with the H recomputation and width of that time (before fixes 2 and 3), by running
+[`util`](util/check_attachment.py) from a worktree of the previous commit and from the new tree.
 
 ## 7. NaN gradient at degenerate triangles (regression from 6)
 
@@ -170,7 +186,7 @@ a single triangle, the whole gradient becomes NaN, and L-BFGS never recovers. A 
 | with the clamp        | 150 iterations, no NaN; log-likelihood −1.005e6 (attachment −8.42e5, regularity −1.63e5) |
 
 The forward-flow states contain truly degenerate triangles in R^6: state 25 has 2 vertices with zero area. So the clamp
-also matters for the backward flow.
+also mattered for the backward flow (now removed).
 
 ### Rejected alternative: additive epsilon
 

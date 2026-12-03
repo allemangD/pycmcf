@@ -3,7 +3,7 @@
     python docs/util/flow_schedule_sweep.py white.vtk pial-recon.vtk out_dir
 
 Each variant runs flow() on copies of the inputs in out_dir/<variant>/ (which also keeps
-its -flow-states.npz for backflow). Reports: iterations, the iteration where the rate is
+its -flow-states.npz). Reports: iterations, the iteration where the rate is
 first clipped to rate_max, the worst per-iteration step (p95 and max over vertices, in R^6,
 excluding the final chord-length projection), and the distance of the final pre-projection
 state from the default schedule's.
