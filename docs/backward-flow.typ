@@ -32,13 +32,14 @@ David Allemang, Stephen Pizer
   simplifying map, which carries the object to the exemplar, and a parameterizing map, which carries
   the shape representation of the exemplar back to the object. Both maps have been established for
   slabular objects, but only the simplifying map for objects of annular ellipsoidal topology, namely
-  the cerebral cortex. We refine the simplifying map and show that, contrary to deformation-based
-  backward flows, the parameterizing map reduces to the exact inverse of the simplifying map. This
-  follows from the order of construction: a diffeomorphic registration of the white matter and pial
-  surfaces establishes chords between them and fixes the interior structure of the s-rep before
-  simplification. The simplifying map then only assigns skeletal coordinates, establishing
-  correspondence across the population. We evaluate the inverse exactly by resampling, whereas a map
-  that deforms ambient space, such as LDDMM, would displace interior points from the chords.
+  the cerebral cortex. We refine the registration that selects the chords and show that, contrary to
+  deformation-based backward flows, the parameterizing map reduces to the exact inverse of the
+  simplifying map. This follows from the order of construction: a diffeomorphic registration of the
+  white matter and pial surfaces establishes chords between them and fixes the interior structure of
+  the s-rep before simplification. The simplifying map then only assigns skeletal coordinates,
+  establishing correspondence across the population. We evaluate the inverse exactly by resampling,
+  whereas a map that deforms ambient space, such as LDDMM, would displace interior points from the
+  chords.
 
   Keywords: Cerebral cortex shape, Skeletal shape representation, Annular ellipsoidal topology,
   Correspondence
@@ -88,11 +89,6 @@ summarize them and explain why they were discarded.
 = Refinements to Chord Selection and the Simplifying Map <sec:fixes>
 
 == Chord selection <sec:fixes-registration>
-
-// TODO (abstract): the abstract claims refinements to the simplifying map only, and @sec:intro defines the
-// simplifying map as chordal CMCF. These registration fixes are therefore outside the abstract, although they have the
-// largest measured effect in this section (@tab:gradient). Either name chord selection in the abstract, or say in
-// @sec:intro that the simplifying map includes the registration.
 
 We found and corrected several faults in our implementation of the $H^0$-augmented varifold
 attachment of the prior report (§4.1).
