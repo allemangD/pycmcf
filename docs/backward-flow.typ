@@ -70,15 +70,131 @@ exactly, and the s-rep on the original object is a resampling of the original ch
 evaluated several fitted and interpolated parameterizing maps before reaching this conclusion; we
 summarize them and explain why they were discarded.
 
-- In @sec:goals we state the goals and non-goals of the parameterizing map for the cortex.
-- In @sec:dof we lay out the degrees of freedom of the chordal s-rep, and show that only
-  $(theta_1, theta_2)$ remain to be determined after the registration.
-- In @sec:theta we construct the $(theta_1, theta_2)$ coordinates on the fitted ellipsoid, and the
-  resampling that carries them to the original object.
-- In @sec:alternatives we review the parameterizing maps that we tried and discarded.
 - In @sec:fixes we describe corrections and refinements to the chord selection and to chordal CMCF
   since the prior report.
+- In @sec:goals we state the goals and non-goals of the parameterizing map for the cortex.
+- In @sec:dof we show from the order of construction and the degrees of freedom of the chordal s-rep
+  that only $(theta_1, theta_2)$ remain to be determined after the registration, so that the
+  parameterizing map is the exact inverse of chordal CMCF.
+- In @sec:theta we construct the $(theta_1, theta_2)$ coordinates on the fitted ellipsoid, which
+  carry the correspondence across the population.
+- In @sec:evaluation we evaluate the inverse by resampling, and compare it with the deformation-based
+  parameterizing maps that we tried and discarded.
 - In @sec:next we discuss limitations and the evaluation of correspondence across a population.
+
+// TODO (abstract): the body of the introduction does not mention the refinements of @sec:fixes, which the abstract
+// now states first. Add a sentence before "This report covers that parameterizing map".
+
+= Refinements to Chord Selection and the Simplifying Map <sec:fixes>
+
+== Chord selection <sec:fixes-registration>
+
+// TODO (abstract): the abstract claims refinements to the simplifying map only, and @sec:intro defines the
+// simplifying map as chordal CMCF. These registration fixes are therefore outside the abstract, although they have the
+// largest measured effect in this section (@tab:gradient). Either name chord selection in the abstract, or say in
+// @sec:intro that the simplifying map includes the registration.
+
+We found and corrected several faults in our implementation of the $H^0$-augmented varifold
+attachment of the prior report (§4.1).
+
+*Gradients through the geometry.* The attachment computed the normals, areas and $H$ of the moving
+surface on detached positions, so the optimizer saw their effect on the value but not on the
+gradient. Without the normal and area terms, the self-term of the varifold became a repulsion
+between nearby points of similar orientation, which pushed sulcal fundi into the white matter. We
+replaced these computations with differentiable ones that match the originals to round-off
+(@tab:gradient).
+
+#figure(
+  kind: table,
+  ```md
+  | Measure                                          | Before  | After   |
+  |--------------------------------------------------|---------|---------|
+  | Reconstruction > 0.5 mm inside the white surface | 2.35%   | 0.15%   |
+  | Chords heading inward                            | 10.5%   | 1.0%    |
+  | Chords leaving the cortical ribbon               | 15.0%   | 5.4%    |
+  | Reconstruction to pial, mean distance            | 1.89 mm | 0.92 mm |
+  | Median chord length                              | 1.69 mm | 2.42 mm |
+  ```,
+  caption: [Registration before and after the gradient correction (white-to-pial mean distance 2.84
+    mm).],
+) <tab:gradient>
+
+*Units of the feature kernel.* Eq. 6 of the prior report used the spatial width $sigma$ for the
+curvature term, but $H$ has units of inverse length. At $sigma = 4$ mm the feature kernel was close
+to 1 everywhere: a strong gyral crown and a strong sulcal fundus scored 0.86 as the same feature. We
+now scale the curvature term the other way,
+$ psi(x, y) = exp(-sigma^2 (H^0(x) - H^0(y))^2), $
+which is dimensionless like the spatial term, and gives $10^(-17)$ for the same pair.
+
+*Fixed features.* The prior report computes $H^0$ once, on the original surface. Our implementation
+had come to recompute $H$ on the deformed surface at every evaluation, matching the current
+curvature rather than the original features. $H^0$ is again a constant of each object.
+
+*Degenerate triangles.* The dimension-independent area formula
+$sqrt(norm(a)^2 norm(b)^2 - (a dot b)^2)$ has an infinite derivative at zero area, so a line search
+that briefly collapsed one triangle made the whole gradient NaN. We clamp the argument of the square
+root. A regularizing constant inside the root was tried and rejected: it destabilized the optimizer
+for reasons we did not establish.
+
+*Stopping rule.* The registration stopped on a single step's relative improvement, so where it
+stopped was partly luck. It now stops when the relative improvement averaged over the last 5
+iterations falls below $10^(-4)$ per iteration. Vertices keep sliding along the surface long after
+the objective flattens, and the chords are those positions, so stopping early is not acceptable.
+
+*Parameters.* The registration now uses a deformation kernel of 4.0 mm (2.75 mm in the prior
+report), a data kernel of 5.0 mm (4.0 mm), noise standard deviation 1.0 (8.5), 11 time points with
+RK2 (5), and a frozen template and control points. The surfaces are decimated by 90% (50%).
+
+// TODO: give the reasons for the parameter changes, or drop the ones that are not worth reporting. Also mention the
+// restored upstream Varifold, which matters for the baseline comparisons of @sec:next.
+
+== Step size of chordal CMCF <sec:schedule>
+
+The prior report increased the CMCF rate geometrically, $delta^i = delta^0 lambda^i$ (eq. 13). The
+rate then grows until it is clipped, and the step taken per iteration peaks just before the clip:
+about 10 mm on the test subject. How far each iteration moves depends on $delta^0$ and $lambda$,
+which must be tuned per case. We replace the schedule with one parameter, the step $h$ in
+millimeters. Let
+$ q(Delta c) = op("p95")_i max(norm(Delta u_i), norm(Delta v_i)) $
+be the 95th percentile over vertices of the larger of the white and pial displacements. Each rate is
+set from the previous iteration's speed,
+$ delta^(i+1) = min(h dot delta^i / q(c^(i+1) - c^i), delta_max), $
+and the first from the explicit estimate $delta^0 = h \/ q(M^(-1) L c^0)$. CMCF slows down and
+implicit Euler moves less than linearly in the rate, so this rarely overshoots; an iterate that does
+is redone at the proportionally smaller rate. With $h = 1$ mm the test subject takes 79 iterations,
+of which 10 are redone, in about 4 seconds. The 95th percentile rather than the maximum matters: a
+few vertices of the decimated mesh speed up early and would otherwise hold the whole simplification
+back.
+
+// TODO (abstract): this paragraph now precedes @sec:alternatives, so it refers forward to maps the reader has not
+// yet seen.
+The schedule was chosen to bound the stages of the fitted and interpolated parameterizing maps of
+@sec:alternatives. With those gone, it remains because the iterates are evenly spaced in
+millimeters, which is the unit in which the template of @sec:density is chosen.
+
+== Stopping at the ellipsoid
+
+The prior report stopped CMCF at a mean speed of $10^(-4)$. On the test subject that runs well past
+the ellipsoidal stage into a sphere (@tab:ellipsoid), and the long axis that orients $theta_1$ is
+lost. We stop at $10^(-3)$.
+
+// TODO: the mean speed is not monotone (7.8e-4 at iterate 36, 8.5e-4 at 40). Consider a stop based on the ellipsoid
+// fit itself (residual and axis ratio) instead of speed.
+
+== Chord-length projection and normalization
+
+The prior report applied the chord-length projection $Q$ after every iteration (eqs. 18--19 and
+21--24). We now apply it once, after the last iteration. Within chordal CMCF the white matter and
+pial surfaces share one manifold in $RR^6$, so they cannot separate the way the disjoint surfaces of
+the prior report's §5.1 did, and the simplification itself is strictly conformal in the space of
+chords. The s-rep takes its chord lengths from the original chords (@eq:resample), so $Q$ no longer
+affects the s-rep; it only restores the thickness of the displayed simplified annulus.
+
+The normalizing projection $P$ now centers the chords before scaling them to their original
+root-mean-square size, and every iterate is saved in the input frame.
+
+// TODO: confirm the reason for moving Q out of the loop (commit message: "avoid singularities"), and report how far
+// chord lengths drift before Q at the last iterate.
 
 = Goals and Non-Goals of the Parameterizing Map <sec:goals>
 
@@ -137,7 +253,7 @@ The parameterizing map need not:
 // TODO: decide whether to say more about non-goal 2, e.g. whether labels from a volume atlas are read at s-rep points
 // (the plan in @sec:next) or ever need to be carried.
 
-= Degrees of Freedom of the Chordal S-Rep <sec:dof>
+= The Parameterizing Map as the Inverse of the Simplifying Map <sec:dof>
 
 == Order of construction
 
@@ -257,7 +373,7 @@ The two concerns are therefore decoupled. The quality of the columns (orientatio
 staying inside the gray matter) rests on the registration alone. The quality of correspondence
 across subjects rests on the conformal parameterization by CMCF and on the frame convention.
 
-= The $(theta_1, theta_2)$ Coordinates <sec:theta>
+= Skeletal Coordinates and Correspondence <sec:theta>
 
 == Ellipsoid fit <sec:fit>
 
@@ -305,30 +421,10 @@ $theta_2$ needs the data to be coarsely aligned.
   caption: [The skeletal coordinate frame.],
 ) <fig:frame>
 
-== Resampling <sec:resampling>
-
-The s-rep of a subject is computed as follows, for a set of samples $theta_j$ shared by all
-subjects:
-
-+ fit @eq:ellipsoid to the last iterate $c^K$, which gives a direction $d_i$ for every chord;
-+ for each sample, locate the direction $R^T "sph"^(-1)(theta_j)$ on the sphere mesh $(d_i, F)$ as a
-  face and barycentric weights (a radial projection, in the normalized coordinates of the
-  ellipsoid);
-+ resample the original chords with those weights, @eq:resample;
-+ build the skeletal point, spokes and interior points by @eq:srep.
-
-The resampled chords have their true length, end exactly on the original triangulated surfaces, and
-are straight, so points at depth $tau$ stay inside the gray matter as often as the chords themselves
-do. On the test subject, 0.0%, 0.2% and 0.1% of points at $tau = 0.25, 0.5, 0.75$ lie more than 0.5
-mm outside the gray matter.
-
-#figure(
-  rect(width: 100%, height: 8em)[TODO: resampled s-rep on the original object: a coronal slice with
-    skeletal points, spokes and depth layers $tau = 0, 0.25, 0.5, 0.75, 1$.],
-  caption: [The s-rep resampled onto the original object.],
-) <fig:resampled>
-
 == Sampling density <sec:density>
+
+// TODO (abstract): not in the abstract. It bears on correspondence only indirectly (how densely each subject is
+// sampled, not whether samples correspond), and the template is not implemented.
 
 CMCF is conformal, not area-preserving, so uniform samples in $(theta_1, theta_2)$ do not sample the
 cortex uniformly. CMCF compresses the lateral surface of each hemisphere into a cap of about
@@ -389,14 +485,39 @@ with a cell-size spread of 3.7 times (@tab:template).
 //   evolutionary framework rests on them alone (@sec:meaning).
 // - Compare with FreeSurfer's spherical coordinates (prior report, §2.4).
 
-= Alternative Parameterizing Maps <sec:alternatives>
+= Evaluating the Inverse by Resampling <sec:evaluation>
+
+== Resampling <sec:resampling>
+
+The s-rep of a subject is computed as follows, for a set of samples $theta_j$ shared by all
+subjects:
+
++ fit @eq:ellipsoid to the last iterate $c^K$, which gives a direction $d_i$ for every chord;
++ for each sample, locate the direction $R^T "sph"^(-1)(theta_j)$ on the sphere mesh $(d_i, F)$ as a
+  face and barycentric weights (a radial projection, in the normalized coordinates of the
+  ellipsoid);
++ resample the original chords with those weights, @eq:resample;
++ build the skeletal point, spokes and interior points by @eq:srep.
+
+The resampled chords have their true length, end exactly on the original triangulated surfaces, and
+are straight, so points at depth $tau$ stay inside the gray matter as often as the chords themselves
+do. On the test subject, 0.0%, 0.2% and 0.1% of points at $tau = 0.25, 0.5, 0.75$ lie more than 0.5
+mm outside the gray matter.
+
+#figure(
+  rect(width: 100%, height: 8em)[TODO: resampled s-rep on the original object: a coronal slice with
+    skeletal points, spokes and depth layers $tau = 0, 0.25, 0.5, 0.75, 1$.],
+  caption: [The s-rep resampled onto the original object.],
+) <fig:resampled>
+
+== Deformation-based parameterizing maps <sec:alternatives>
 
 Before reaching the argument of @sec:dof, we built and evaluated several parameterizing maps that
 deform space from the last iterate of chordal CMCF back to the original object, in the manner of the
 slabular backward flow. We summarize them here because they motivated the decision, and because some
 of their findings carry over.
 
-== Evaluation
+=== Evaluation
 
 Chordal CMCF keeps its triangulation, so chord $i$ of every iterate corresponds to chord $i$ of the
 original. A parameterizing map can therefore be scored per chord against the truth: the distance of
@@ -404,7 +525,7 @@ each end from its true position, the chord length error, and the angle between t
 chords. All results are on one OASIS-4 subject (Koenig et al., 2020), decimated to 19,775 chords.
 Those chords come from a registration made before the attachment fixes of @sec:fixes-registration.
 
-== Fitted LDDMM
+=== Fitted LDDMM
 
 The first alternatives were dense LDDMM registrations fitted with Deformetrica's shooting and our
 extended varifold attachment (Durrleman et al., 2014). The momenta minimized the attachment to the
@@ -422,7 +543,7 @@ features $(H^0(u), H^0(v))$ unchanged.
   direction. Gray-matter points carried along with it drifted toward the pial surface, and up to
   27.5% left the gray matter, because the 5 mm deformation kernel is wider than the cortex is thick.
 
-== Kernel-interpolated map
+=== Kernel-interpolated map
 
 Chordal CMCF already gives the exact displacement of every vertex between consecutive iterates, so
 no fit is needed. Each stage of this map interpolated the reversed displacements $Delta$ with a
@@ -443,7 +564,7 @@ how densely CMCF packs the vertices at the last iterate ($r = -0.22$), not the l
 map that deforms space defines interior depth differently for every path, whereas the chord defines
 it once.
 
-== Comparison and decision
+=== Comparison and decision
 
 #figure(
   kind: table,
@@ -470,112 +591,9 @@ We discarded all of the alternatives:
 - the $RR^3$ maps put interior points off the chord, which contradicts @eq:srep;
 - the fitted maps took 20--50 minutes per subject and depended on Deformetrica internals.
 
+// TODO (abstract): the extended varifold in R6 (the 2-vector kernel) is unrelated to the abstract.
 // TODO: say how much of this to keep. The 2-vector kernel is a tidy generalization; it may deserve an appendix even
 // though nothing uses it.
-
-= Refinements to Chord Selection and the Simplifying Map <sec:fixes>
-
-== Chord selection <sec:fixes-registration>
-
-We found and corrected several faults in our implementation of the $H^0$-augmented varifold
-attachment of the prior report (§4.1).
-
-*Gradients through the geometry.* The attachment computed the normals, areas and $H$ of the moving
-surface on detached positions, so the optimizer saw their effect on the value but not on the
-gradient. Without the normal and area terms, the self-term of the varifold became a repulsion
-between nearby points of similar orientation, which pushed sulcal fundi into the white matter. We
-replaced these computations with differentiable ones that match the originals to round-off
-(@tab:gradient).
-
-#figure(
-  kind: table,
-  ```md
-  | Measure                                          | Before  | After   |
-  |--------------------------------------------------|---------|---------|
-  | Reconstruction > 0.5 mm inside the white surface | 2.35%   | 0.15%   |
-  | Chords heading inward                            | 10.5%   | 1.0%    |
-  | Chords leaving the cortical ribbon               | 15.0%   | 5.4%    |
-  | Reconstruction to pial, mean distance            | 1.89 mm | 0.92 mm |
-  | Median chord length                              | 1.69 mm | 2.42 mm |
-  ```,
-  caption: [Registration before and after the gradient correction (white-to-pial mean distance 2.84
-    mm).],
-) <tab:gradient>
-
-*Units of the feature kernel.* Eq. 6 of the prior report used the spatial width $sigma$ for the
-curvature term, but $H$ has units of inverse length. At $sigma = 4$ mm the feature kernel was close
-to 1 everywhere: a strong gyral crown and a strong sulcal fundus scored 0.86 as the same feature. We
-now scale the curvature term the other way,
-$ psi(x, y) = exp(-sigma^2 (H^0(x) - H^0(y))^2), $
-which is dimensionless like the spatial term, and gives $10^(-17)$ for the same pair.
-
-*Fixed features.* The prior report computes $H^0$ once, on the original surface. Our implementation
-had come to recompute $H$ on the deformed surface at every evaluation, matching the current
-curvature rather than the original features. $H^0$ is again a constant of each object.
-
-*Degenerate triangles.* The dimension-independent area formula
-$sqrt(norm(a)^2 norm(b)^2 - (a dot b)^2)$ has an infinite derivative at zero area, so a line search
-that briefly collapsed one triangle made the whole gradient NaN. We clamp the argument of the square
-root. A regularizing constant inside the root was tried and rejected: it destabilized the optimizer
-for reasons we did not establish.
-
-*Stopping rule.* The registration stopped on a single step's relative improvement, so where it
-stopped was partly luck. It now stops when the relative improvement averaged over the last 5
-iterations falls below $10^(-4)$ per iteration. Vertices keep sliding along the surface long after
-the objective flattens, and the chords are those positions, so stopping early is not acceptable.
-
-*Parameters.* The registration now uses a deformation kernel of 4.0 mm (2.75 mm in the prior
-report), a data kernel of 5.0 mm (4.0 mm), noise standard deviation 1.0 (8.5), 11 time points with
-RK2 (5), and a frozen template and control points. The surfaces are decimated by 90% (50%).
-
-// TODO: give the reasons for the parameter changes, or drop the ones that are not worth reporting. Also mention the
-// restored upstream Varifold, which matters for the baseline comparisons of @sec:next.
-
-== Step size of chordal CMCF <sec:schedule>
-
-The prior report increased the CMCF rate geometrically, $delta^i = delta^0 lambda^i$ (eq. 13). The
-rate then grows until it is clipped, and the step taken per iteration peaks just before the clip:
-about 10 mm on the test subject. How far each iteration moves depends on $delta^0$ and $lambda$,
-which must be tuned per case. We replace the schedule with one parameter, the step $h$ in
-millimeters. Let
-$ q(Delta c) = op("p95")_i max(norm(Delta u_i), norm(Delta v_i)) $
-be the 95th percentile over vertices of the larger of the white and pial displacements. Each rate is
-set from the previous iteration's speed,
-$ delta^(i+1) = min(h dot delta^i / q(c^(i+1) - c^i), delta_max), $
-and the first from the explicit estimate $delta^0 = h \/ q(M^(-1) L c^0)$. CMCF slows down and
-implicit Euler moves less than linearly in the rate, so this rarely overshoots; an iterate that does
-is redone at the proportionally smaller rate. With $h = 1$ mm the test subject takes 79 iterations,
-of which 10 are redone, in about 4 seconds. The 95th percentile rather than the maximum matters: a
-few vertices of the decimated mesh speed up early and would otherwise hold the whole simplification
-back.
-
-The schedule was chosen to bound the stages of the fitted and interpolated parameterizing maps of
-@sec:alternatives. With those gone, it remains because the iterates are evenly spaced in
-millimeters, which is the unit in which the template of @sec:density is chosen.
-
-== Stopping at the ellipsoid
-
-The prior report stopped CMCF at a mean speed of $10^(-4)$. On the test subject that runs well past
-the ellipsoidal stage into a sphere (@tab:ellipsoid), and the long axis that orients $theta_1$ is
-lost. We stop at $10^(-3)$.
-
-// TODO: the mean speed is not monotone (7.8e-4 at iterate 36, 8.5e-4 at 40). Consider a stop based on the ellipsoid
-// fit itself (residual and axis ratio) instead of speed.
-
-== Chord-length projection and normalization
-
-The prior report applied the chord-length projection $Q$ after every iteration (eqs. 18--19 and
-21--24). We now apply it once, after the last iteration. Within chordal CMCF the white matter and
-pial surfaces share one manifold in $RR^6$, so they cannot separate the way the disjoint surfaces of
-the prior report's §5.1 did, and the simplification itself is strictly conformal in the space of
-chords. The s-rep takes its chord lengths from the original chords (@eq:resample), so $Q$ no longer
-affects the s-rep; it only restores the thickness of the displayed simplified annulus.
-
-The normalizing projection $P$ now centers the chords before scaling them to their original
-root-mean-square size, and every iterate is saved in the input frame.
-
-// TODO: confirm the reason for moving Q out of the loop (commit message: "avoid singularities"), and report how far
-// chord lengths drift before Q at the last iterate.
 
 = Limitations and Next Steps <sec:next>
 
@@ -611,6 +629,9 @@ the columns is a registration problem.
 - *Single subject.* Every number in this report is from one subject.
 
 == Evaluating correspondence
+
+// TODO (abstract): the abstract says the simplifying map establishes correspondence across the population, but every
+// number in this report is from one subject and correspondence has not been evaluated.
 
 // TODO: write out the evaluation plan.
 // - Population: the ten OASIS-4 subjects in hand; all typical.
