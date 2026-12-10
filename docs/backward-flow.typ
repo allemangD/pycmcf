@@ -160,12 +160,13 @@ fixed schedule with one parameter, the maximum step size $h$ in units of millime
 
 $ q(Delta bv(c)) = op("p95")_i max(norm(Delta bv(u)_i), norm(Delta bv(v)_i)) $
 
-be be the 95th percentile over all chords of the largest boundary surface displacement. Then
+be the 95th percentile over all chords of the largest boundary surface displacement. Then
 $
-  hat(r)^i = delta^i q(bv(c)^i - bv(c)^(i - 1)) approx q(bv(c)^(i+1) - bv(c)^i)
+  hat(r)^i = q(bv(c)^i - bv(c)^(i - 1)) / delta^i
 $
-estimates the displacement at the next iteration. We estimate the initial rate by the definition of
-CMCF.
+estimates the speed of the surface, the displacement per unit step, so that the displacement at the
+next iteration is $q(bv(c)^(i+1) - bv(c)^i) approx delta^(i+1) hat(r)^i$. We estimate the initial
+speed by the definition of CMCF.
 $
   hat(r)^0 = q(bv(M)^(-1) bv(L) bv(c)^0)
 $
@@ -348,8 +349,8 @@ but the inverse to carry it back.]
 
 $tau$ is the depth along each chord, with $tau=0$ the white-matter surface and $tau=1$ the pial
 surface. $theta_1$ and $theta_2$ are spherical coordinates over the skeletal surface, with poles on
-the left and right. $theta_1=0$ is the pole on the subject's right, and $theta_1=pi$ that on the
-left. The "equator" $theta_1=pi/2$ separates the two hemispheres. We take $theta_2=0$ toward
+the left and right. $theta_1=0$ is the pole on the subject's left, and $theta_1=pi$ that on the
+right. The "equator" $theta_1=pi/2$ separates the two hemispheres. We take $theta_2=0$ toward
 superior. These are each fit up to sign by the principal axes of the exemplar quasi-ellipsoid; the
 sign is resolved by the data coordinate system and so relies on at least very coarse pre-alignment.
 
