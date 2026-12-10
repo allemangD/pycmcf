@@ -13,8 +13,7 @@
 #set heading(numbering: "1.1")
 #set math.equation(numbering: "(1)")
 
-#title[The Annular S-Rep of the Cerebral Cortex: \ Parameterizing by Resampling]
-// TODO: working title.
+#title[Exact Parameterization of the Evolutionary Skeletal Representation for the Cerebral Cortex]
 
 David Allemang, Stephen Pizer
 
@@ -79,8 +78,8 @@ summarize them and explain why they were discarded.
   parameterizing map is the exact inverse of chordal CMCF.
 - In @sec:theta we construct the $(theta_1, theta_2)$ coordinates on the fitted ellipsoid, which
   carry the correspondence across the population.
-- In @sec:evaluation we evaluate the inverse by resampling, and compare it with the deformation-based
-  parameterizing maps that we tried and discarded.
+- In @sec:evaluation we evaluate the inverse by resampling, and compare it with the
+  deformation-based parameterizing maps that we tried and discarded.
 - In @sec:next we discuss limitations and the evaluation of correspondence across a population.
 
 // TODO (abstract): the body of the introduction does not mention the refinements of @sec:fixes, which the abstract
