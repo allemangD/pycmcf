@@ -183,6 +183,41 @@ Note that, since the deformation-based parameterizing maps are not used, this co
 critical. It simply avoids the need for tuning the parameters $delta^0$ and $lambda$ on a
 case-by-case basis.
 
+= Skeletal Coordinates and Correspondence <sec:frame>
+
+$tau$ is the depth along each chord, with $tau=0$ the white-matter surface and $tau=1$ the pial
+surface. $theta_1$ and $theta_2$ are spherical coordinates over the skeletal surface, with poles on
+the left and right. $theta_1=0$ is the pole on the subject's left, and $theta_1=pi$ that on the
+right. The "equator" $theta_1=pi/2$ separates the two hemispheres. We take $theta_2=0$ toward
+superior. These are each fit up to sign by the principal axes of the exemplar quasi-ellipsoid; the
+sign is resolved by the data coordinate system and so relies on at least very coarse pre-alignment.
+
+#figure(
+  rect(width: 100%, height: 8em)[TODO: the fitted ellipsoid with the poles, the equator and the
+    $theta_2 = 0$ meridian, and the same coordinate lines resampled onto the original white and pial
+    surfaces.],
+  caption: [The skeletal coordinate frame.],
+) <fig:frame>
+
+// == Contribution of the coordinates
+//
+// TODO: write this out. Points to make:
+// - (theta_1, theta_2, tau) is a coordinate system on the gray-matter ribbon, shared across subjects: sample j at depth
+//   tau names the same place in every subject, and the thickness T(theta) and image intensities can be compared there.
+// - It comes from a conformal simplification of the chords, not from a spherical registration to an atlas; only the
+//   long axis and two sign conventions orient it.
+// - The skeletal coordinates are the only output of the simplifying map, so the correspondence claim of the
+//   evolutionary framework rests on them alone (@sec:meaning).
+// - Compare with FreeSurfer's spherical coordinates (prior report, §2.4).
+
+[TODO] Each coordinate of the s-rep has an anatomical reading, and each is set by one stage of the
+method. The chord is a cortical column, set by the registration, which slides the chord ends over
+the two surfaces until they correspond. The depth $tau$ is the fractional depth along the column.
+The skeletal coordinates $(theta_1, theta_2)$ say which column, and are set by the parameterization
+of the exemplar. So the quality of the columns rests on the registration, the correspondence across
+the population rests on the parameterization of the exemplar, and the exact inverse keeps the two
+apart.
+
 = The Parameterizing Map <sec:dof>
 
 // From Claude's draft:
@@ -252,166 +287,104 @@ therefore corresondence is entirely driven by step 3, fetting skeletal coordinat
 $(theta_1, theta_2)$ on the exemplar. since we can sample data on the chords in either direction,
 this is free to incorporate biological features in the closure of the object interior.
 
-== The s-rep as a function of the chords
+== Parameterizing the Exemplar
 
-[MUST rework this. i like the precision of introducing phi and sigma but i don't like those names
-and i don't like this phrasing.]
+[TODO] The registration produces a manifold of chords joining corresponding points of the white
+matter and pial surfaces, and we take these chords as proxies for cortical columns. Each chord
+directly implies one spoke pair of the s-rep: its ends are the spoke tips on the two boundaries, its
+midpoint is the skeletal point, and $tau$ runs linearly along it from the white matter surface to
+the pial surface. So the boundaries, the skeletal surface, and every level set of $tau$ are already
+fixed on the target object before anything is simplified.
 
-[for this venue, i think it is reasonable to hand-wave away the exact details of
+[TODO] What remains is to decide which chord sits at each skeletal coordinate $(theta_1, theta_2)$.
+The registration and chordal CMCF share one triangulation and never change it, so we can think of
+the chords as living over a single triangulated sphere $Sigma$. Every iterate of the flow is another
+embedding of the same $Sigma$, and a point of $Sigma$ names the same chord in all of them. The
+parameterizing map then reduces to a map $phi$ from the sphere of coordinates $(theta_1, theta_2)$
+to $Sigma$, and the s-rep at $(theta_1, theta_2, tau)$ is the point at depth $tau$ along the
+original chord at $phi(theta_1, theta_2)$.
 
-// Let $Sigma$ be the triangulated sphere given by the mesh connectivity $F$, which the registration
-// and chordal CMCF share and never change. The registration gives the original chords as a
-// piecewise-linear map
-// $ c^0 : Sigma -> RR^6, quad c^0(p) = (u(p), v(p)), $
-// where $u$ lies on the white matter surface and $v$ on the corresponding point of the pial surface.
-// Each iterate $k$ of chordal CMCF is another piecewise-linear map $c^k : Sigma -> RR^6$ on the same
-// triangulation, so a point $p in Sigma$ names the same material chord in every iterate.
-//
-// The annular s-rep at skeletal coordinate $theta = (theta_1, theta_2) in S^2$ is built from one
-// chord. Write $phi : S^2 -> Sigma$ for the parameterization that assigns a chord to each skeletal
-// coordinate, and $(u(theta), v(theta)) = c^0(phi(theta))$.
+== Carrying the Parameterization to the Target
 
-== Chordal CMCF determines $phi$
+[TODO] We split $phi$ into two steps. The first parameterizes the exemplar: chordal CMCF carries the
+manifold of chords to a quasi-ellipsoidal annulus, and we fit an ellipsoid to it and lay the
+coordinates $(theta_1, theta_2)$ over it by the frame convention of @sec:frame. This gives every
+chord of the exemplar a skeletal coordinate. The second carries that parameterization back to the
+target object. Chordal CMCF moves the chords but never changes the triangulation, so its inverse is
+known exactly: a sample $(theta_1, theta_2)$ falls in some triangle of the exemplar, and the same
+triangle with the same barycentric weights locates the chord on the target object. We therefore
+evaluate the inverse by resampling the original chords, with no intermediate iterate of the flow and
+no deformation to fit or interpolate.
 
-[we use phi, but one could imagine some remapping over the exemplar ellipsoid. the important thing
-that i like is this idea of framing the flow as a sort of mapping from the exemplar and all the
-correspondence can be derived from the exemplar. we just choose to take the parameterization implied
-by cmcf because it has nice quasiconformal (or, in r6, conformal) properties that make some
-biological sense: but in principle one would want to investigate options that map biological
-features from the target to the exemplar, and then make correspondence there incorporating those
-features]
+[TODO] All of the correspondence across the population is formed in the first step; the second only
+transports it, exactly, onto the chords that the registration already placed. Here we take the
+parameterization of the exemplar implied by chordal CMCF itself. The flow is conformal in $RR^6$ and
+quasi-conformal on each boundary surface @kazhdan2012, so it preserves the local arrangement of the
+cortical sheet, which has some biological motivation; but it does not use any biological features.
+In principle the first step could be replaced by a remapping over the exemplar that does.
 
-// The simplifying map supplies $phi$. The last iterate $c^K$ of chordal CMCF is approximately an
-// ellipsoid in $RR^6$,
-// $ c^K (p) approx mu + A d(p), quad A in RR^(6 times 3), quad norm(d(p)) = 1, $ <eq:ellipsoid>
-// and the fit assigns each point of $Sigma$ a direction $d(p) in S^2$.
-//
-// The parameterization is the inverse,
-// $ phi = d^(-1) compose R^T compose "sph"^(-1). $ <eq:phi>
-//
-// Because $c^K$ and $c^0$ share the triangulation, $d^(-1)$ is evaluated exactly: the direction of a
-// sample lies in some face $f$ of the sphere mesh $(d_i, F)$ with barycentric weights $beta$, and
-// $ c^0(phi(theta)) = sum_(k=1)^3 beta_k c^0_(F_(f k)). $ <eq:resample>
-// The parameterizing map is therefore exactly the inverse of chordal CMCF, evaluated by resampling. No
-// intermediate iterate is needed, and nothing is fitted, interpolated or shot.
+[TODO] Consider any other way to carry the parameterization back, for example a diffeomorphism
+fitted from the exemplar to the target object, as the slabular s-rep does with LDDMM. On the
+boundaries, the best such a map can do is send each chord of the exemplar to the same chord of the
+target object, which the triangulation already does exactly; in practice it does so only up to its
+fitting error (@sec:alternatives). In the interior, a deformation of space bends the straight chords
+of the exemplar into curves that in general leave the original chords, so interior points no longer
+sit at depth $tau$ along the columns. A deformation of $RR^6$ can match chords directly, but it
+moves only chords; a single point in the gray matter has no image under it at all.
 
-== What another parameterizing map could add
-
-[i like the broad structure of this, but it references details that i'd like to remove or simplify.
-(or that i have already removed above). if we can frame things such that there is the distinction
-between 'parameterizing the exemplar' and 'carry that parameterization back to the object', it is
-clear that we might want to change the first in principle, but we'd never want to choose anything
-but the inverse to carry it back.]
-
-// Consider any other parameterizing map $Psi$, such as a diffeomorphism fitted from the last iterate
-// to the original object. It can only reproduce \@eq:resample or depart from it.
-//
-// - *Surface samples.* For $Psi$ to be correct it must carry each vertex $c^K_i$ to $c^0_i$, which the
-//   triangulation already does. At best $Psi(c^K (phi(theta)))$ equals \@eq:resample up to
-//   interpolation inside a face; in practice it differs by the fitting error of $Psi$
-//   (@sec:alternatives).
-// - *Interior points.* A diffeomorphism of $RR^3$ maps the straight chord of the last iterate to a
-//   curve that is in general not the straight chord of the original object. Any departure contradicts
-//   \@eq:srep: the skeletal point would no longer be collinear with the chord, and depth would no
-//   longer be measured along the column.
-// - *Diffeomorphisms of $RR^6$.* A diffeomorphism of $RR^6$ is generated by momenta on points of
-//   $RR^6$ and moves only points of $RR^6$, that is, chords. A single point of $RR^3$, such as a
-//   gray-matter point, a landmark or a label location, has no image under it. The only objects it can
-//   carry are chords, and the triangulation already corresponds those exactly.
-//
-// So every degree of freedom that such a map has beyond $phi$ is a freedom to violate the
-// construction.
-
-== Physical meaning <sec:meaning>
-
-[as before, i like the broad structure but it touches too many details for this venue]
-
-// Each ingredient of \@eq:srep has an anatomical reading, and each is determined by one stage of the
-// pipeline.
-//
-// - *The chord* $c^0(p)$ approximates a cortical column: its ends are where the column meets the white
-//   matter and the pia, and its length is the t-link thickness. It is set by the registration, the
-//   only stage that sees both surfaces and their curvature features $H^0$ together.
-// - *The depth* $tau$ is the fractional cortical depth along the column, and $hat(tau) = T tau$ the
-//   absolute depth. It is linear along the chord by definition. A remapping $gamma(tau)$ for Bok's
-//   equivolume principle @younes2024 would act on $tau$ alone.
-// - *The skeletal coordinates* $(theta_1, theta_2)$ identify the column: its tangential position over
-//   the cortical sheet. They are set by chordal CMCF and the ellipsoid frame. They are where the claim
-//   of correspondence across a population lies.
-//
-// The two concerns are therefore decoupled. The quality of the columns (orientation, thickness,
-// staying inside the gray matter) rests on the registration alone. The quality of correspondence
-// across subjects rests on the conformal parameterization by CMCF and on the frame convention.
-
-= Skeletal Coordinates and Correspondence <sec:theta>
-
-== Frame convention <sec:frame>
-
-$tau$ is the depth along each chord, with $tau=0$ the white-matter surface and $tau=1$ the pial
-surface. $theta_1$ and $theta_2$ are spherical coordinates over the skeletal surface, with poles on
-the left and right. $theta_1=0$ is the pole on the subject's left, and $theta_1=pi$ that on the
-right. The "equator" $theta_1=pi/2$ separates the two hemispheres. We take $theta_2=0$ toward
-superior. These are each fit up to sign by the principal axes of the exemplar quasi-ellipsoid; the
-sign is resolved by the data coordinate system and so relies on at least very coarse pre-alignment.
-
-#figure(
-  rect(width: 100%, height: 8em)[TODO: the fitted ellipsoid with the poles, the equator and the
-    $theta_2 = 0$ meridian, and the same coordinate lines resampled onto the original white and pial
-    surfaces.],
-  caption: [The skeletal coordinate frame.],
-) <fig:frame>
-
-// == Contribution of the coordinates
-//
-// TODO: write this out. Points to make:
-// - (theta_1, theta_2, tau) is a coordinate system on the gray-matter ribbon, shared across subjects: sample j at depth
-//   tau names the same place in every subject, and the thickness T(theta) and image intensities can be compared there.
-// - It comes from a conformal simplification of the chords, not from a spherical registration to an atlas; only the
-//   long axis and two sign conventions orient it.
-// - The skeletal coordinates are the only output of the simplifying map, so the correspondence claim of the
-//   evolutionary framework rests on them alone (@sec:meaning).
-// - Compare with FreeSurfer's spherical coordinates (prior report, §2.4).
-
-= Evaluating the Inverse by Resampling <sec:evaluation>
+[TODO] Therefore another map can only reproduce the inverse or make the fit worse, and it makes the
+fit worse precisely by departing from the columns that the registration established. Every choice
+that forms correspondence belongs in the parameterization of the exemplar instead. There, a
+remapping may draw on biological features sampled along the chords, such as diffusion or functional
+MRI: the chords carry features from the target object to the exemplar exactly as they carry
+coordinates back, and whatever correspondence the remapping forms is then carried back without
+disturbing the columns.
 
 == Resampling <sec:resampling>
 
-// The s-rep of a subject is computed as follows, for a set of samples $theta_j$ shared by all
-// subjects:
-//
-// + fit @eq:ellipsoid to the last iterate $c^K$, which gives a direction $d_i$ for every chord;
-// + for each sample, locate the direction $R^T "sph"^(-1)(theta_j)$ on the sphere mesh $(d_i, F)$ as a
-//   face and barycentric weights (a radial projection, in the normalized coordinates of the
-//   ellipsoid);
-// + resample the original chords with those weights, @eq:resample;
-// + build the skeletal point, spokes and interior points by @eq:srep.
-//
-// The resampled chords have their true length, end exactly on the original triangulated surfaces, and
-// are straight, so points at depth $tau$ stay inside the gray matter as often as the chords themselves
-// do. On the test subject, 0.0%, 0.2% and 0.1% of points at $tau = 0.25, 0.5, 0.75$ lie more than 0.5
-// mm outside the gray matter.
-//
-// #figure(
-//   rect(width: 100%, height: 8em)[TODO: resampled s-rep on the original object: a coronal slice with
-//     skeletal points, spokes and depth layers $tau = 0, 0.25, 0.5, 0.75, 1$.],
-//   caption: [The s-rep resampled onto the original object.],
-// ) <fig:resampled>
+[TODO] The s-rep of each target object is sampled at a fixed set of skeletal coordinates
+$(theta_1, theta_2)$ shared by every object in the population, so that a given sample names the same
+place in every object. Any set of samples will do, so long as every object uses the same one. One
+could take a latitude-longitude grid, for example, but then the density of the grid over the cortex
+becomes a concern, since chordal CMCF compresses some regions of the cortex more than others. For
+the qualitative demonstration here we sidestep this by choosing one case of the cohort as a
+template: the skeletal coordinates of its chords are the samples, and every other case is resampled
+at them.
 
-== Deformation-based parameterizing maps <sec:alternatives>
+[TODO] To locate the samples, we normalize the exemplar by its fitted ellipsoid, so that each chord
+of the exemplar has a direction on the unit sphere and the chords together form a triangulated
+sphere. Each sample is a direction on that sphere, and so it falls in one triangle with some
+barycentric weights. The same triangle and weights applied to the original chords give the resampled
+chord on the target object, and from it the spoke tips, the skeletal point, and the interior points
+at each depth $tau$. No intermediate iterate of the flow enters, and nothing is fitted.
+
+[TODO] The resampled chords are straight and have their original length, and their ends lie exactly
+on the white matter surface and on the registered pial surface, since a barycentric combination of
+the corners of a triangle lies on that triangle. So interior points stay inside the gray matter
+wherever the chords do: on the test subject, at most 0.2% of points at $tau = 0.25, 0.5, 0.75$ lie
+more than 0.5 mm outside the gray matter.
+
+#figure(
+  rect(width: 100%, height: 8em)[TODO: resampled s-rep on the original object: a coronal slice with
+    skeletal points, spokes and depth layers $tau = 0, 0.25, 0.5, 0.75, 1$.],
+  caption: [The s-rep resampled onto the original object.],
+) <fig:resampled>
+
+= Deformation-based parameterizing maps <sec:alternatives>
 
 // Before reaching the argument of @sec:dof, we built and evaluated several parameterizing maps that
 // deform space from the last iterate of chordal CMCF back to the original object, in the manner of the
 // slabular backward flow. We summarize them here because they motivated the decision, and because some
 // of their findings carry over.
 
-=== Evaluation
-
+// == Evaluation
+//
 // Chordal CMCF keeps its triangulation, so chord $i$ of every iterate corresponds to chord $i$ of the
 // original. A parameterizing map can therefore be scored per chord against the truth: the distance of
 // each end from its true position, the chord length error, and the angle between the mapped and true
 // chords. All results are on one OASIS-4 subject (Koenig et al., 2020), decimated to 19,775 chords.
 
-=== Fitted LDDMM
+== Fitted LDDMM
 
 // The first alternatives were dense LDDMM registrations fitted with Deformetrica's shooting and our
 // extended varifold attachment (Durrleman et al., 2014). The momenta minimized the attachment to the
@@ -429,7 +402,7 @@ sign is resolved by the data coordinate system and so relies on at least very co
 //   direction. Gray-matter points carried along with it drifted toward the pial surface, and up to
 //   27.5% left the gray matter, because the 5 mm deformation kernel is wider than the cortex is thick.
 
-=== Kernel-interpolated map
+== Kernel-interpolated extension
 
 // Chordal CMCF already gives the exact displacement of every vertex between consecutive iterates, so
 // no fit is needed. Each stage of this map interpolated the reversed displacements $Delta$ with a
@@ -450,7 +423,7 @@ sign is resolved by the data coordinate system and so relies on at least very co
 // map that deforms space defines interior depth differently for every path, whereas the chord defines
 // it once.
 
-=== Comparison and decision
+== Comparison and decision
 
 // #figure(
 //   kind: table,
@@ -489,47 +462,6 @@ sign is resolved by the data coordinate system and so relies on at least very co
 
 // TODO: give the reasons for the parameter changes, or drop the ones that are not worth reporting. Also mention the
 // restored upstream Varifold, which matters for the baseline comparisons of @sec:next.
-
-= Limitations and Next Steps <sec:next>
-
-== Chord quality <sec:chord-quality>
-
-// The s-rep's interior is now the chords, so their quality is the main limitation. On the test subject
-// the registered chords are 60% longer than the distance to the nearest pial point and lean
-// $46 degree$ from the white surface normal: the registration slides correspondence along the
-// surfaces. Neighboring chords differ by $29 degree$ (median), and 3.9% of chords leave the gray
-// matter somewhere between their ends. Chordal CMCF smooths the chords (neighbor spread $1.3 degree$
-// at the ellipsoid), but that regularity belongs to the simplified object, not the original. Improving
-// the columns is a registration problem.
-//
-// #figure(
-//   kind: table,
-//   ```md
-//   | Chords at the original object | Length p50 | Angle to white normal p50 / p90 | Neighbor spread p50 / p90 | Leave gray matter |
-//   |-------------------------------|------------|---------------------------------|---------------------------|-------------------|
-//   | registration                  | 4.67 mm    | 46 / 73 deg                     | 29 / 52 deg               | 3.9%              |
-//   | nearest pial point            | 2.90 mm    | 27 / 76 deg                     | 68 / 140 deg              | 5.6%              |
-//   ```,
-//   caption: [Chords as columns. These chords predate the attachment fixes of @sec:fixes-registration;
-//     TODO: rerun on a current registration.],
-// ) <tab:chords>
-
-== Other limitations
-
-// // TODO: expand each.
-// - *Faceting.* Resampled points are barycentric on the decimated mesh, so their normals deviate from
-//   the full-resolution surface as much as the decimated mesh's own do (median $12 degree$).
-// - *Segmentation artifacts.* The callosal sulcus contains thin tubes where the imaging does not
-//   separate the sulcal banks; CMCF compresses them most.
-// - *Single subject.* Every number in this report is from one subject.
-
-== Evaluating correspondence
-
-// TODO: write out the evaluation plan.
-// - Population: the ten OASIS-4 subjects in hand; all typical.
-// - Labels: atlas labels as a soft target; FastSurfer and SLANT parcellations read at mid-depth (tau = 0.5).
-// - Measure: agreement of labels at each frozen (theta_1, theta_2) sample across subjects.
-// - Baselines: FreeSurfer spherical registration; the latitude-longitude grid against the template sampling.
 
 = Conclusion <sec:conclusion>
 
